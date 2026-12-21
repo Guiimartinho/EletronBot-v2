@@ -23,15 +23,14 @@ RUN apt-get update -qq \
       python3 python3-venv python3-dev libmagic1 lcov \
  && rm -rf /var/lib/apt/lists/*
 
-# Python in its own environment: west, the Zephyr build and test requirements
-# of the pinned release, and the packages of the host software and its tests.
+# Python in its own environment: west and the Zephyr build and test
+# requirements of the pinned release.
 RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -q --upgrade pip \
  && /opt/venv/bin/pip install --no-cache-dir -q \
       -r "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${ZEPHYR_VERSION}/scripts/requirements-base.txt" \
       -r "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${ZEPHYR_VERSION}/scripts/requirements-build-test.txt" \
-      tabulate natsort cbor psutil \
-      pytest-cov opencv-python-headless numpy pillow pyvirtualcam
+      tabulate natsort cbor psutil
 ENV PATH=/opt/venv/bin:$PATH
 
 # Zephyr SDK: the minimal bundle plus the arm-zephyr-eabi GNU toolchain only.
@@ -55,10 +54,16 @@ ENV PATH=/opt/renode:$PATH \
     HOME=/work/home \
     CCACHE_DIR=/work/ccache
 
+# The host software and its tests, after the toolchains: these packages change
+# more often. OpenCV is the contrib build, headless: it has the KCF and CSRT
+# trackers and, from OpenCV 5 on, the Haar face detector.
+RUN pip install --no-cache-dir -q \
+      pytest-cov opencv-contrib-python-headless numpy pillow pyvirtualcam
+
 # Check the tools (with a throw-away home: tools write their settings there).
 RUN export HOME=/tmp && cmake --version | head -1 && west --version && dtc --version \
  && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
- && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; print('python ok')"
+ && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; cv2.TrackerCSRT.create(); cv2.CascadeClassifier(); print('opencv', cv2.__version__)"
 
 # Last step: the work and report volumes start out owned by the user the
 # container runs as (a new named volume copies the image directory).
