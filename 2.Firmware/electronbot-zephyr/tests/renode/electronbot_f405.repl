@@ -1,0 +1,26 @@
+// ElectronBot head board for Renode: the STM32F4 model plus what the
+// firmware touches outside it. Lines of interest are wired to LED models so
+// the test can read them.
+using "platforms/cpus/stm32f4.repl"
+
+ccm: Memory.MappedMemory @ sysbus 0x10000000
+    size: 0x10000
+
+// LCD lines: reset PB6 (active low), chip select PB7 (active low),
+// backlight PA11.
+lcd_reset: Miscellaneous.LED @ gpioPortB 6
+lcd_cs: Miscellaneous.LED @ gpioPortB 7
+backlight: Miscellaneous.LED @ gpioPortA 11
+
+gpioPortB:
+    6 -> lcd_reset@0
+    7 -> lcd_cs@0
+
+gpioPortA:
+    11 -> backlight@0
+
+// No USB OTG HS model: report the core idle, as the STM32F4 model does for
+// OTG FS, so the ST HAL's reset loops finish; there is no host to enumerate.
+sysbus:
+    init add:
+        Tag <0x40040010, 0x40040013> "OTG_HS:GRSTCTL" 0x80000000
