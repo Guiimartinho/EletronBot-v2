@@ -1,0 +1,5 @@
+description: Emulated ServoDrive board (tests only), answering the original I2C protocol.
+
+compatible: "electronbot,servodrive-emul"
+
+include: i2c-device.yaml
