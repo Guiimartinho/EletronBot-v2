@@ -21,6 +21,9 @@ class Config:
     # --- face detection and tracking ---
     detector: str = "auto"      # auto | yunet | haar (auto: YuNet when its model is there)
     models_dir: str = ""        # another folder to look for the YuNet model in
+    tracker: str = "auto"       # auto | csrt | kcf | mil | template | none
+    detect_every: int = 5       # run the detector every N frames, track in between
+    max_unconfirmed: int = 15   # frames a track may run without the detector seeing the face
 
     # --- control loop (horizontal axis -> body yaw, joint j6) ---
     kp: float = 6.0             # proportional gain (deg per normalized error tick)
