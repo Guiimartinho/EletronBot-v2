@@ -33,6 +33,11 @@ config EB_SERVO_READ_ATTEMPTS
 	int "Attempts for the read half of a servo transaction"
 	default 10
 
+config EB_SHELL
+	bool "Shell commands for bring-up (servo IDs, gains, LCD test)"
+	depends on SHELL
+	default y
+
 module = EB
 module-str = ElectronBot
 source "subsys/logging/Kconfig.template.log_config"

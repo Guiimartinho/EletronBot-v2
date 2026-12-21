@@ -1,0 +1,206 @@
+/*
+ * Bring-up shell on the debug UART (USART1, 115200).
+ *
+ *   eb status                          stream counters and joint angles
+ *   eb servo get <joint>               angle the servo reports
+ *   eb servo set <joint> <degrees>     servo set-point, in the servo's units
+ *   eb servo enable <joint> <0|1>      motor on/off
+ *   eb servo config <joint> <item> <value>
+ *        item: id (new joint number 1-6), kp, ki, kv, kd, torque, init
+ *   eb lcd fill <rrggbb>               fill the LCD (with no host streaming)
+ *
+ * Joints are numbered 1-6 as in the host SDK: 1 head, 2 left arm roll,
+ * 3 left arm pitch, 4 right arm roll, 5 right arm pitch, 6 body. A new
+ * ServoDrive answers as joint 6 (address 12), so IDs are given one servo at
+ * a time.
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/shell/shell.h>
+
+#include "display.h"
+#include "joints.h"
+#include "protocol.h"
+#include "servo_bus.h"
+#include "stream.h"
+
+static int parse_joint(const struct shell *sh, const char *arg)
+{
+	long j = strtol(arg, NULL, 10);
+
+	if (j < 1 || j > EB_JOINT_COUNT) {
+		shell_error(sh, "joint must be 1-%d", EB_JOINT_COUNT);
+		return -1;
+	}
+	return (int)j - 1;
+}
+
+static int cmd_status(const struct shell *sh, size_t argc, char **argv)
+{
+	struct eb_stream_stats st;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	eb_stream_get_stats(&st);
+	shell_print(sh, "chunks %u frames %u resyncs %u dropped %u lcd timeouts %u",
+		    st.chunks, st.frames, st.resyncs, st.bad_chunks, st.lcd_timeouts);
+	return 0;
+}
+
+static int cmd_servo_get(const struct shell *sh, size_t argc, char **argv)
+{
+	int j = parse_joint(sh, argv[1]);
+	float angle;
+	int ret;
+
+	ARG_UNUSED(argc);
+	if (j < 0) {
+		return -EINVAL;
+	}
+	ret = eb_servo_command(eb_joints[j].i2c_addr, EB_SERVO_OP_GET_ANGLE, 0.0f, &angle);
+	if (ret != 0) {
+		shell_error(sh, "no answer (%d)", ret);
+		return ret;
+	}
+	shell_print(sh, "joint %d (%s): servo %.2f, model %.2f", j + 1, eb_joints[j].name,
+		    (double)angle, (double)eb_joint_servo_to_model(&eb_joints[j], angle));
+	return 0;
+}
+
+static int cmd_servo_set(const struct shell *sh, size_t argc, char **argv)
+{
+	int j = parse_joint(sh, argv[1]);
+	float reply;
+	int ret;
+
+	ARG_UNUSED(argc);
+	if (j < 0) {
+		return -EINVAL;
+	}
+	ret = eb_servo_command(eb_joints[j].i2c_addr, EB_SERVO_OP_SET_ANGLE,
+			       strtof(argv[2], NULL), &reply);
+	if (ret != 0) {
+		shell_error(sh, "no answer (%d)", ret);
+		return ret;
+	}
+	shell_print(sh, "joint %d now at %.2f", j + 1, (double)reply);
+	return 0;
+}
+
+static int cmd_servo_enable(const struct shell *sh, size_t argc, char **argv)
+{
+	int j = parse_joint(sh, argv[1]);
+	int ret;
+
+	ARG_UNUSED(argc);
+	if (j < 0) {
+		return -EINVAL;
+	}
+	ret = eb_servo_enable(eb_joints[j].i2c_addr, strtol(argv[2], NULL, 10) != 0);
+	if (ret != 0) {
+		shell_error(sh, "no answer (%d)", ret);
+	}
+	return ret;
+}
+
+static const struct {
+	const char *name;
+	uint8_t opcode;
+} config_items[] = {
+	{ "kp", EB_SERVO_OP_SET_KP },
+	{ "ki", EB_SERVO_OP_SET_KI },
+	{ "kv", EB_SERVO_OP_SET_KV },
+	{ "kd", EB_SERVO_OP_SET_KD },
+	{ "torque", EB_SERVO_OP_SET_TORQUE_LIMIT },
+	{ "init", EB_SERVO_OP_SET_INIT_ANGLE },
+};
+
+static int cmd_servo_config(const struct shell *sh, size_t argc, char **argv)
+{
+	int j = parse_joint(sh, argv[1]);
+	uint8_t addr;
+	int ret = -EINVAL;
+
+	ARG_UNUSED(argc);
+	if (j < 0) {
+		return -EINVAL;
+	}
+	addr = eb_joints[j].i2c_addr;
+
+	if (strcmp(argv[2], "id") == 0) {
+		int to = parse_joint(sh, argv[3]);
+
+		if (to < 0) {
+			return -EINVAL;
+		}
+		ret = eb_servo_set_id(addr, eb_joints[to].i2c_addr << 1);
+		if (ret == 0) {
+			shell_print(sh, "joint %d becomes joint %d after a power cycle", j + 1, to + 1);
+		}
+	} else {
+		for (size_t i = 0; i < ARRAY_SIZE(config_items); i++) {
+			if (strcmp(argv[2], config_items[i].name) == 0) {
+				ret = eb_servo_command(addr, config_items[i].opcode,
+						       strtof(argv[3], NULL), NULL);
+				break;
+			}
+		}
+		if (ret == -EINVAL) {
+			shell_error(sh, "item: id kp ki kv kd torque init");
+			return ret;
+		}
+	}
+	if (ret != 0) {
+		shell_error(sh, "no answer (%d)", ret);
+	}
+	/* The servo writes its flash after a config command; give it time,
+	 * as the original does (HAL_Delay(500)). */
+	k_msleep(500);
+	return ret;
+}
+
+static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
+{
+	static uint8_t line[EB_LCD_W * EB_BYTES_PER_PIXEL];
+	uint32_t rgb = strtoul(argv[1], NULL, 16);
+	int ret = 0;
+
+	ARG_UNUSED(argc);
+	for (int x = 0; x < EB_LCD_W; x++) {
+		line[3 * x] = (rgb >> 16) & 0xff;
+		line[3 * x + 1] = (rgb >> 8) & 0xff;
+		line[3 * x + 2] = rgb & 0xff;
+	}
+	for (int y = 0; y < EB_LCD_H && ret == 0; y++) {
+		ret = eb_display_write(line, sizeof(line), y != 0);
+		if (ret == 0) {
+			ret = eb_display_wait(K_MSEC(CONFIG_EB_LCD_TIMEOUT_MS));
+		}
+	}
+	if (ret != 0) {
+		shell_error(sh, "LCD write failed (%d)", ret);
+	}
+	return ret;
+}
+
+SHELL_STATIC_SUBCMD_SET_CREATE(eb_servo_cmds,
+	SHELL_CMD_ARG(get, NULL, "<joint>", cmd_servo_get, 2, 0),
+	SHELL_CMD_ARG(set, NULL, "<joint> <degrees>", cmd_servo_set, 3, 0),
+	SHELL_CMD_ARG(enable, NULL, "<joint> <0|1>", cmd_servo_enable, 3, 0),
+	SHELL_CMD_ARG(config, NULL, "<joint> <id|kp|ki|kv|kd|torque|init> <value>",
+		      cmd_servo_config, 4, 0),
+	SHELL_SUBCMD_SET_END);
+
+SHELL_STATIC_SUBCMD_SET_CREATE(eb_lcd_cmds,
+	SHELL_CMD_ARG(fill, NULL, "<rrggbb>", cmd_lcd_fill, 2, 0),
+	SHELL_SUBCMD_SET_END);
+
+SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
+	SHELL_CMD(status, NULL, "Stream counters", cmd_status),
+	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
+	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
+	SHELL_SUBCMD_SET_END);
+
+SHELL_CMD_REGISTER(eb, &eb_cmds, "ElectronBot", NULL);

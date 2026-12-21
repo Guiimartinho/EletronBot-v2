@@ -17,3 +17,4 @@ target_sources(app PRIVATE
   src/stream.c
   src/usb_link.c
 )
+target_sources_ifdef(CONFIG_EB_SHELL app PRIVATE src/shell.c)
