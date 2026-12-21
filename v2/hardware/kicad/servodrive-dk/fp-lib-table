@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "ServoDrive-DK") (type "KiCad") (uri "${KIPRJMOD}/ServoDrive-DK.pretty") (options "") (descr "Footprints of the Altium project, converted"))
+)

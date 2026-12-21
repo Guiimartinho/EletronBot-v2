@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "BaseConnector") (type "KiCad") (uri "${KIPRJMOD}/BaseConnector.pretty") (options "") (descr "Footprints of the Altium project, converted"))
+)
