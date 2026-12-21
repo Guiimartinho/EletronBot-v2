@@ -1,14 +1,19 @@
-# SPDX-License-Identifier: Apache-2.0
+# ElectronBot head firmware (STM32F405 board: electronbot_f405)
 cmake_minimum_required(VERSION 3.20.0)
 
+# The board (boards/electronbot/electronbot_f405) lives in this folder.
+list(APPEND BOARD_ROOT ${CMAKE_CURRENT_LIST_DIR})
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(electronbot_zephyr C)
+project(electronbot_head C)
 
 target_sources(app PRIVATE
   src/main.c
-  src/robot.c
-  src/protocol.c
-  src/usb_app.c
   src/display.c
+  src/joints.c
+  src/protocol.c
+  src/robot.c
   src/servo_bus.c
+  src/stream.c
+  src/usb_link.c
 )
