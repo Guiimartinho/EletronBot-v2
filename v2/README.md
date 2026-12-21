@@ -17,6 +17,7 @@ future upstream changes can still be merged cleanly.
 | **3 - RTOS servo fw** | [`firmware/servodrive-zephyr/`](firmware/servodrive-zephyr/) | RTOS reference servo firmware + MCU decision | 4 DCE tests pass |
 | (HW) servo respin | [`hardware/servodrive-v2/`](hardware/servodrive-v2/) | Feasibility/MCU decision for an RTOS-capable joint board | n/a |
 | (HW) KiCad | [`hardware/kicad/`](hardware/kicad/) | The five Altium boards converted to KiCad 10 (schematic, PCB, libraries) + conversion tools | Netlists match the Altium schematics 1:1 |
+| (CAD) print kit | [`cad/`](cad/) | The printed parts as binary STL with English names, quantities and the other parts to buy | 28 tests pass |
 
 Each folder has its own `README.md` and a `STATUS.md` that states precisely what
 is verified vs. what needs hardware.
@@ -33,6 +34,7 @@ This environment has **no robot and no embedded toolchain**, so:
   python -m pytest v2/webcam-follow/tests -q
   python -m pytest v2/firmware/electronbot-zephyr/tests -q
   python -m pytest v2/firmware/servodrive-zephyr/tests -q
+  python -m pytest v2/cad/tests -q
   ```
 
 - **Pending hardware:** driver binding, flashing, the Zephyr builds (need the
