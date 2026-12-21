@@ -44,7 +44,7 @@ int eb_servo_command(uint8_t addr, uint8_t opcode, float value, float *reply);
 int eb_servo_enable(uint8_t addr, bool enable);
 
 /* Give a servo a new address (8-bit form, as the original), stored in its
- * flash; it answers on the new address after a reboot. */
+ * flash. It answers this command at the old address, then at the new one. */
 int eb_servo_set_id(uint8_t addr, uint8_t new_id8);
 
 #endif /* ELECTRONBOT_SERVO_BUS_H_ */

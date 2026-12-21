@@ -137,7 +137,7 @@ static int cmd_servo_config(const struct shell *sh, size_t argc, char **argv)
 		}
 		ret = eb_servo_set_id(addr, eb_joints[to].i2c_addr << 1);
 		if (ret == 0) {
-			shell_print(sh, "joint %d becomes joint %d after a power cycle", j + 1, to + 1);
+			shell_print(sh, "joint %d now answers as joint %d", j + 1, to + 1);
 		}
 	} else {
 		for (size_t i = 0; i < ARRAY_SIZE(config_items); i++) {

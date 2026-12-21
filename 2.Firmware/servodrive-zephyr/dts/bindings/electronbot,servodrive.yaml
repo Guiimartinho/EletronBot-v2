@@ -1,0 +1,24 @@
+description: |
+  ElectronBot ServoDrive: the controller of one joint. Its H-bridge, its
+  feedback potentiometer and the I2C bus on which the head reaches it.
+
+compatible: "electronbot,servodrive"
+
+include: base.yaml
+
+properties:
+  pwms:
+    type: phandle-array
+    required: true
+    description: |
+      The H-bridge inputs, channel 1 then channel 2 (TIM3 CH1 and CH2 on the
+      original board). Channel 2 turns the joint towards smaller angles.
+
+  io-channels:
+    required: true
+    description: ADC channel of the feedback potentiometer (12-bit).
+
+  i2c-bus:
+    type: phandle
+    required: true
+    description: I2C bus to the head, on which the board is a target.
