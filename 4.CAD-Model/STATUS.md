@@ -15,7 +15,7 @@
 - **Readable files.** The binary files were also read with an independent reader
   (numpy): the header counts match the file sizes, the stored normals follow the
   vertex order, and the parts are centred and stand at Z = 0.
-- **Reproducible.** `python -m pytest v2/cad/tests` (28 tests) checks every file
+- **Reproducible.** `python -m pytest 4.CAD-Model/tests` (28 tests) checks every file
   against the manifest. When the export is present, it also rebuilds the kit and
   compares it byte for byte.
 

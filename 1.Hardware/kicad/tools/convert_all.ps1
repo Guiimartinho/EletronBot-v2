@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Regenerates the KiCad projects in v2/hardware/kicad from the Altium projects in legacy/1.Hardware.
+  Regenerates the KiCad projects in 1.Hardware/kicad from the Altium projects in legacy/1.Hardware.
 
 .DESCRIPTION
   For each board: copies the Altium project files to a work folder (the originals are
   never opened in place), imports them with import_altium.ps1 (KiCad GUI, hands off),
-  then cleans the result with postprocess_import.py into v2/hardware/kicad/<folder>.
+  then cleans the result with postprocess_import.py into 1.Hardware/kicad/<folder>.
 
   Existing output folders are replaced only with -Force. Windows and KiCad 10 only.
 
@@ -20,7 +20,7 @@ param(
   [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $python = Join-Path $KiCadBin 'python.exe'
 $kicad = Join-Path $KiCadBin 'kicad.exe'
 foreach ($exe in $python, $kicad) { if (-not (Test-Path $exe)) { throw "not found: $exe (pass -KiCadBin)" } }
@@ -28,7 +28,7 @@ foreach ($exe in $python, $kicad) { if (-not (Test-Path $exe)) { throw "not foun
 foreach ($name in $Board) {
   $folder = $name.ToLowerInvariant()
   $source = Join-Path $repo "legacy\1.Hardware\$name"
-  $target = Join-Path $repo "v2\hardware\kicad\$folder"
+  $target = Join-Path $repo "1.Hardware\kicad\$folder"
   if (-not (Test-Path $source)) { throw "Altium project not found: $source" }
   if ((Test-Path $target) -and -not $Force) { throw "$target exists; pass -Force to regenerate it" }
 

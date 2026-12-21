@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3D-print kit (v2/cad/print-kit) from the STL export of the CAD model.
+"""Build the 3D-print kit (4.CAD-Model/print-kit) from the STL export of the CAD model.
 
 The author's Fusion 360 model (the source of legacy/4.CAD-Model/ElectronBot.step) was
 exported body by body to ElectronBot_STLs.zip: 968 ASCII STL files, 165 MB, mostly
@@ -15,7 +15,7 @@ quantities below count both arms.
 Usage:
     python build_print_kit.py [ZIP] [--out DIR]
 
-ZIP defaults to legacy/4.CAD-Model/ElectronBot_STLs.zip and DIR to v2/cad/print-kit
+ZIP defaults to legacy/4.CAD-Model/ElectronBot_STLs.zip and DIR to 4.CAD-Model/print-kit
 (both relative to the repository root). Standard library only.
 """
 
@@ -30,7 +30,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 
 # (name in the export, file name, quantity per robot, how it is made, where it goes)
 # Left and right are the robot's own; the robot faces -Y, so its left is +X.
@@ -205,7 +205,7 @@ def build(zip_path: Path, out_dir: Path) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("zip", nargs="?", type=Path, default=REPO / "legacy" / "4.CAD-Model" / "ElectronBot_STLs.zip")
-    ap.add_argument("--out", type=Path, default=REPO / "v2" / "cad" / "print-kit")
+    ap.add_argument("--out", type=Path, default=REPO / "4.CAD-Model" / "print-kit")
     args = ap.parse_args(argv)
     rows = build(args.zip, args.out)
     printed = [r for r in rows if r["make"] == "print"]

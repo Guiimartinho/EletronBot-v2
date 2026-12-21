@@ -33,7 +33,7 @@ what 6 KB allows comfortably. **Conclusion: Zephyr does not fit the F042.**
 
 ## What ships in this phase
 
-A **Zephyr ServoDrive reference firmware** (`../../firmware/servodrive-zephyr/`)
+A **Zephyr ServoDrive reference firmware** (`../../2.Firmware/servodrive-zephyr/`)
 targeting an RTOS-capable dev board (default `nucleo_g431rb`). It is:
 
 - a working blueprint for Option B, and

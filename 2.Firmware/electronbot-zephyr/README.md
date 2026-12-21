@@ -43,12 +43,12 @@ itself; the manifest pulls Zephyr next to the app:
 ```bash
 # one-time
 pip install west
-west init -l v2/firmware/electronbot-zephyr
+west init -l 2.Firmware/electronbot-zephyr
 west update
 west zephyr-export
 
 # build + flash (ST-Link)
-west build -b electronbot_f405 v2/firmware/electronbot-zephyr
+west build -b electronbot_f405 2.Firmware/electronbot-zephyr
 west flash
 ```
 

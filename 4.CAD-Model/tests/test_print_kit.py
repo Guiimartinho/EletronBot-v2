@@ -2,7 +2,7 @@
 manifest, and (when the CAD export is present) a rebuild that must give the same bytes.
 
 Run from the repository root:
-    python -m pytest v2/cad/tests -v
+    python -m pytest 4.CAD-Model/tests -v
 """
 import csv
 import os
@@ -14,7 +14,7 @@ import pytest
 
 CAD = Path(__file__).resolve().parents[1]
 KIT = CAD / "print-kit"
-EXPORT = CAD.parents[1] / "legacy" / "4.CAD-Model" / "ElectronBot_STLs.zip"
+EXPORT = CAD.parent / "legacy" / "4.CAD-Model" / "ElectronBot_STLs.zip"
 
 sys.path.insert(0, os.fspath(CAD / "tools"))
 

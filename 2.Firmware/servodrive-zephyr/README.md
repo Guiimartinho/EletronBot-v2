@@ -3,7 +3,7 @@
 An RTOS (Zephyr) reference firmware for a single ElectronBot joint controller.
 
 > **Important:** the existing ServoDrive board (STM32F042, 6 KB RAM) **cannot**
-> host Zephyr. See [`../../hardware/servodrive-v2/DESIGN.md`](../../hardware/servodrive-v2/DESIGN.md)
+> host Zephyr. See [`../../1.Hardware/servodrive-v2/DESIGN.md`](../../1.Hardware/servodrive-v2/DESIGN.md)
 > for the analysis and decision. This firmware is a **blueprint for a respun,
 > RTOS-capable board** (default target `nucleo_g431rb`) and a place to develop
 > and validate the control law. For the current hardware, keep the original
@@ -35,7 +35,7 @@ torque, get angle, set ID, enable).
 
 ```bash
 # in a Zephyr workspace (see the head firmware README for west setup)
-west build -b nucleo_g431rb v2/firmware/servodrive-zephyr
+west build -b nucleo_g431rb 2.Firmware/servodrive-zephyr
 west flash
 ```
 

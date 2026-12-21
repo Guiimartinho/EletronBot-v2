@@ -15,7 +15,7 @@ venv/
 .DS_Store
 Thumbs.db
 
-# CAD exports of the Fusion 360 model (large; the curated print kit is v2/cad/print-kit)
+# CAD exports of the Fusion 360 model (large; the curated print kit is 4.CAD-Model/print-kit)
 /legacy/4.CAD-Model/*.f3z
 /legacy/4.CAD-Model/*.obj
 /legacy/4.CAD-Model/*.mtl

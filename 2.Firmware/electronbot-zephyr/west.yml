@@ -1,9 +1,9 @@
 # West manifest for the ElectronBot Zephyr head firmware.
 #
 # Usage (creates a workspace that pulls Zephyr + HAL modules next to this app):
-#   west init -l v2/firmware/electronbot-zephyr
+#   west init -l 2.Firmware/electronbot-zephyr
 #   west update
-#   west build -b electronbot_f405 v2/firmware/electronbot-zephyr
+#   west build -b electronbot_f405 2.Firmware/electronbot-zephyr
 #
 # Pin to a known-good Zephyr release; bump deliberately.
 manifest:

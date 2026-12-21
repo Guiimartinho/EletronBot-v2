@@ -15,5 +15,5 @@ recenter, sign) via unit tests, and that every module is syntactically valid.
 
 **What requires hardware:** loading the actual DLL, connecting to the robot,
 real camera/OBS output, and tuning `yaw_sign`/`cam`. Use `--no-robot` to test
-the vision half without the device, then `../setup/check_robot.py` to validate
+the vision half without the device, then `../../6.Tests/bring-up/check_robot.py` to validate
 the connection.

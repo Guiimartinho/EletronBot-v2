@@ -34,7 +34,7 @@ Option B - Zadig (recommended, binds the exact running-app VID/PID):
 
 > The shipped `BotDriver` INF only covers the **bootloader** ID
 > (`VID_0483 / PID_5740`), so the app ID usually needs the manual Zadig step.
-> This is item #10 in `docs/recommendations-upstream.md`.
+> This is item #10 in `5.Docs/recommendations-upstream.md`.
 
 Verify with `check_robot.py` (see section 4).
 
@@ -72,7 +72,7 @@ addresses are unset, so calibrate **one servo at a time**. See
 Run the diagnostic (no robot motion, read-only):
 
 ```bash
-cd v2/setup
+cd 6.Tests/bring-up
 python check_robot.py
 ```
 
@@ -98,4 +98,4 @@ robot's round display.
 - [ ] All six servos respond and are calibrated.
 - [ ] Power is stable when multiple servos move (no brown-out / disconnect).
 
-Once all four are checked, Phase 1 (`v2/webcam-follow/`) is ready to run.
+Once all four are checked, Phase 1 (`3.Software/webcam-follow/`) is ready to run.

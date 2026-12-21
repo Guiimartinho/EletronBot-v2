@@ -39,7 +39,7 @@ original part names, triangle counts and the offset each part was moved by.
 
 ## Other parts
 
-From the CAD model and the [author's notes](../../legacy/enREADME.md):
+From the CAD model and the [author's notes](../legacy/enREADME.md):
 
 | Part | Qty | Use |
 |---|---|---|
@@ -51,7 +51,7 @@ From the CAD model and the [author's notes](../../legacy/enREADME.md):
 | Micro servo SG90 (9 g) | 1 | waist; board replaced by a ServoDrive |
 | Watch crystal, 31.5 mm diameter | 1 | face glass |
 | USB camera module | 1 | soldered to the SensorBoard (the author's model is linked in his notes) |
-| Boards | | head board, SensorBoard, BaseConnector and six ServoDrive: [`../hardware/kicad/`](../hardware/kicad/) |
+| Boards | | head board, SensorBoard, BaseConnector and six ServoDrive: [`1.Hardware/kicad/`](../1.Hardware/kicad/) |
 | FFC cable, 8 pins, 0.5 mm pitch | 1 | BaseConnector to SensorBoard (the body turns, so the cable is flexible) |
 
 ## Printing
@@ -81,8 +81,8 @@ export of the author's Fusion 360 model (968 files, 165 MB, not kept in git). Wi
 that file in place:
 
 ```bash
-python v2/cad/tools/build_print_kit.py          # standard library only
-python -m pytest v2/cad/tests -q                # rebuild must give the same bytes
+python 4.CAD-Model/tools/build_print_kit.py     # standard library only
+python -m pytest 4.CAD-Model/tests -q           # rebuild must give the same bytes
 ```
 
 The tool picks the parts the author grouped as fabricated ("加工件") in the model,

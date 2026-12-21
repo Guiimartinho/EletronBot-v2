@@ -1,6 +1,6 @@
 # KiCad projects (converted from Altium)
 
-KiCad 10 versions of the five Altium projects in [`legacy/1.Hardware/`](../../../legacy/1.Hardware/):
+KiCad 10 versions of the five Altium projects in [`legacy/1.Hardware/`](../../legacy/1.Hardware/):
 schematic, PCB and project-local symbol and footprint libraries (3D models
 embedded). The Altium projects stay the reference and are not modified; these
 copies make the boards viewable and editable with free tools.
@@ -34,7 +34,7 @@ Altium projects into these folders:
 
 | Script | Runs with | What it does |
 |---|---|---|
-| [`convert_all.ps1`](tools/convert_all.ps1) | PowerShell | Copies each Altium project to a work folder, imports it, post-processes it into `v2/hardware/kicad/<folder>` |
+| [`convert_all.ps1`](tools/convert_all.ps1) | PowerShell | Copies each Altium project to a work folder, imports it, post-processes it into `1.Hardware/kicad/<folder>` |
 | [`import_altium.ps1`](tools/import_altium.ps1) | PowerShell | Drives *File > Import Non-KiCad Project > Altium Project* through Win32 messages (open dialog, destination, layer auto-match, save) |
 | [`postprocess_import.py`](tools/postprocess_import.py) | KiCad's `python.exe` | Fixes the import (below); needs `pcbnew` and `wx`, which ship with KiCad |
 
@@ -42,7 +42,7 @@ Regenerate everything (Windows, KiCad 10, about 2 minutes; KiCad windows open an
 close on their own, do not click them):
 
 ```powershell
-.\v2\hardware\kicad\tools\convert_all.ps1 -KiCadBin 'C:\Program Files\KiCad\10.0\bin' -Force
+.\1.Hardware\kicad\tools\convert_all.ps1 -KiCadBin 'C:\Program Files\KiCad\10.0\bin' -Force
 ```
 
 Every import gets fresh UUIDs, so a regenerated project differs textually from the

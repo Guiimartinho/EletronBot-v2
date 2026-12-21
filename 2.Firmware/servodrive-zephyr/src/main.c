@@ -1,7 +1,7 @@
 /*
  * ServoDrive (Zephyr reference firmware) - one joint controller.
  *
- * Reference/blueprint for an RTOS-capable ServoDrive (see ../../hardware/
+ * Reference/blueprint for an RTOS-capable ServoDrive (see 1.Hardware/
  * servodrive-v2/DESIGN.md). Default target: nucleo_g431rb (the F042 cannot host
  * Zephyr). The control law matches the original DCE position controller.
  *

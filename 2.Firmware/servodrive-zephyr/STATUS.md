@@ -2,7 +2,7 @@
 
 | Item | Status | Notes |
 |---|---|---|
-| MCU/RTOS feasibility decision | Complete | `hardware/servodrive-v2/DESIGN.md` |
+| MCU/RTOS feasibility decision | Complete | `1.Hardware/servodrive-v2/DESIGN.md` |
 | DCE control law (`pid.c`) | **Verified (Python reference)** | 4 tests: convergence, clamp, rest |
 | Motor H-bridge driver (`motor.c`) | Code-complete | PWM sign-magnitude |
 | Encoder/pot ADC (`encoder.c`) | Code-complete | Linear calibration |
