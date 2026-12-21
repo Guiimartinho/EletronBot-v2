@@ -1,0 +1,30 @@
+description: |
+  GC9A01 240x240 round LCD of the ElectronBot head. The application drives it
+  directly to stream the host's frames (Zephyr's display driver is not used).
+
+compatible: "electronbot,gc9a01-panel"
+
+include: spi-device.yaml
+
+properties:
+  dc-gpios:
+    type: phandle-array
+    required: true
+    description: Data/command line (high for data).
+
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: Reset line (active low on the panel).
+
+  chip-select-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      Chip select, held active for good as in the original firmware (it is
+      not one of the SPI controller's chip-select lines).
+
+  backlight-gpios:
+    type: phandle-array
+    required: true
+    description: Backlight enable.

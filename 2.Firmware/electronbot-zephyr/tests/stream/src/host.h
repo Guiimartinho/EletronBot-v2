@@ -1,0 +1,32 @@
+/*
+ * The PC side, on Zephyr's USB host stack and the virtual USB bus: the same
+ * transfers as the host SDK (ElectronBotSDK-LowLevel, SyncTask).
+ */
+#ifndef HOST_H_
+#define HOST_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/usb/usbh.h>
+
+int host_init(void);
+struct usb_device *host_wait_device(k_timeout_t timeout);
+
+int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
+			uint8_t *out, size_t size, size_t *len);
+
+/* Bulk IN on 0x81 / OUT on 0x01; return the transfer's error code. */
+int host_read(uint8_t *out, size_t size, size_t *len, k_timeout_t timeout);
+int host_write(const uint8_t *data, size_t len, k_timeout_t timeout);
+
+/* One chunk as the SDK sends it: read 32 status bytes, then 84 x 512 bytes,
+ * then 224 bytes (the last 192 pixel bytes and the 32 extra bytes). */
+int host_send_chunk(const uint8_t *frame, int chunk, const uint8_t extra[32],
+		    uint8_t status[32]);
+
+/* A whole frame (SyncTask); `status` gets the 4 status packets. */
+int host_sync(const uint8_t *frame, const uint8_t extra[32], uint8_t status[4][32]);
+
+#endif /* HOST_H_ */

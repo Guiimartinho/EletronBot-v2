@@ -1,0 +1,118 @@
+/*
+ * ElectronBot head board: STM32F405RGT6, 8 MHz crystal, GC9A01 LCD on SPI1,
+ * six ServoDrive boards on I2C1, USB high speed through a USB3300 ULPI PHY.
+ *
+ * Pins, clocks and DMA follow the original firmware's CubeMX project
+ * (legacy/2.Firmware/ElectronBot-fw/ElectronBot-fw.ioc).
+ */
+/dts-v1/;
+#include <st/f4/stm32f405Xg.dtsi>
+#include <st/f4/stm32f405rgtx-pinctrl.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "ElectronBot head board";
+	compatible = "electronbot,head-f405";
+
+	chosen {
+		zephyr,console = &usart1;
+		zephyr,shell-uart = &usart1;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,ccm = &ccm0;
+	};
+
+	/* USB3300 PHY; its reset line is not wired to the MCU. */
+	otghs_ulpi_phy: otghs-ulpi-phy {
+		compatible = "usb-ulpi-phy";
+		#phy-cells = <0>;
+	};
+};
+
+/* HSE 8 MHz, PLLM 4, PLLN 168, PLLP 2, PLLQ 7: 168 MHz core, 48 MHz for USB. */
+&clk_hse {
+	clock-frequency = <DT_FREQ_M(8)>;
+	status = "okay";
+};
+
+&pll {
+	div-m = <4>;
+	mul-n = <168>;
+	div-p = <2>;
+	div-q = <7>;
+	clocks = <&clk_hse>;
+	status = "okay";
+};
+
+/* AHB 168 MHz, APB1 42 MHz, APB2 84 MHz. */
+&rcc {
+	clocks = <&pll>;
+	clock-frequency = <DT_FREQ_M(168)>;
+	ahb-prescaler = <1>;
+	apb1-prescaler = <4>;
+	apb2-prescaler = <2>;
+};
+
+/* Debug console. */
+&usart1 {
+	pinctrl-0 = <&usart1_tx_pa9 &usart1_rx_pa10>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&dma2 {
+	status = "okay";
+};
+
+/* LCD: SCK PB3, MOSI PA7, mode 0, 42 MHz (APB2 / 2). DMA2 stream 3 channel 3
+ * sends the pixels, as the original; the Zephyr driver also needs a receive
+ * stream (stream 0 channel 3) to use DMA. */
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pb3 &spi1_mosi_pa7>;
+	pinctrl-names = "default";
+	dmas = <&dma2 3 3 0x440 0x03>, <&dma2 0 3 0x400 0x03>;
+	dma-names = "tx", "rx";
+	status = "okay";
+
+	lcd: lcd@0 {
+		compatible = "electronbot,gc9a01-panel";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(42)>;
+		dc-gpios = <&gpiob 4 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpiob 6 GPIO_ACTIVE_LOW>;
+		chip-select-gpios = <&gpiob 7 GPIO_ACTIVE_LOW>;
+		backlight-gpios = <&gpioa 11 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* Servo bus: SCL PB8, SDA PB9, 100 kHz. */
+eb_servo_i2c: &i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb8 &i2c1_sda_pb9>;
+	pinctrl-names = "default";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+};
+
+/* USB OTG HS with the external ULPI PHY (bits 29 and 30 of AHB1ENR:
+ * OTGHSEN and OTGHSULPIEN). */
+zephyr_udc0: &usbotg_hs {
+	pinctrl-0 = <&usb_otg_hs_ulpi_ck_pa5
+		     &usb_otg_hs_ulpi_d0_pa3
+		     &usb_otg_hs_ulpi_d1_pb0
+		     &usb_otg_hs_ulpi_d2_pb1
+		     &usb_otg_hs_ulpi_d3_pb10
+		     &usb_otg_hs_ulpi_d4_pb11
+		     &usb_otg_hs_ulpi_d5_pb12
+		     &usb_otg_hs_ulpi_d6_pb13
+		     &usb_otg_hs_ulpi_d7_pb5
+		     &usb_otg_hs_ulpi_stp_pc0
+		     &usb_otg_hs_ulpi_dir_pc2
+		     &usb_otg_hs_ulpi_nxt_pc3>;
+	pinctrl-names = "default";
+	maximum-speed = "high-speed";
+	clocks = <&rcc STM32_CLOCK_BUS_AHB1 0x60000000>,
+		 <&rcc STM32_SRC_PLL_Q NO_SEL>;
+	phys = <&otghs_ulpi_phy>;
+	status = "okay";
+};

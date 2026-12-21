@@ -1,11 +1,13 @@
-# West manifest for the ElectronBot Zephyr head firmware.
+# West manifest for the ElectronBot Zephyr firmware (head and servo).
 #
-# Usage (creates a workspace that pulls Zephyr + HAL modules next to this app):
+# A workspace next to this app (west puts zephyr/ and modules/ in the parent
+# folder, which .gitignore leaves out):
 #   west init -l 2.Firmware/electronbot-zephyr
-#   west update
+#   west update --narrow -o=--depth=1
 #   west build -b electronbot_f405 2.Firmware/electronbot-zephyr
 #
-# Pin to a known-good Zephyr release; bump deliberately.
+# The CI builds its workspace from this file too (6.Tests/ci/run-all.sh).
+# Pinned to a Zephyr release; bump deliberately and rerun the whole CI.
 manifest:
   remotes:
     - name: zephyrproject-rtos
@@ -14,12 +16,10 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: v3.7.0
+      revision: v4.5.1
       import:
-        # Only pull the modules this app needs (HALs/CMSIS) to keep it lean.
+        # Only the modules these apps use: the STM32 HAL and CMSIS.
         name-allowlist:
           - cmsis
+          - cmsis_6
           - hal_stm32
-
-  self:
-    path: application

@@ -1,27 +1,38 @@
 /*
- * ElectronBot head firmware - Zephyr port entry point.
+ * ElectronBot head firmware (Zephyr port of legacy/2.Firmware/ElectronBot-fw).
  *
- * Target: STM32F405RGT6 (Cortex-M4F). Replaces the original CubeMX/HAL +
- * FreeRTOS super-loop firmware while keeping the host SDK protocol unchanged.
+ * Boot order of the original: USB first (the device enumerates at power-up),
+ * then a 2 s pause, the LCD, the address window and the joints at angle 0,
+ * then the stream loop.
  */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+#include "display.h"
+#include "protocol.h"
 #include "robot.h"
+#include "servo_bus.h"
+#include "stream.h"
+#include "usb_link.h"
 
-LOG_MODULE_REGISTER(eb_main, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(eb_main, CONFIG_EB_LOG_LEVEL);
+
+static struct eb_robot robot;
 
 int main(void)
 {
-	LOG_INF("ElectronBot-zephyr boot");
+	LOG_INF("ElectronBot head firmware");
 
-	int rc = eb_robot_init();
+	(void)eb_link_init();
 
-	if (rc) {
-		LOG_ERR("init failed: %d", rc);
-		return rc;
+	k_msleep(CONFIG_EB_BOOT_DELAY_MS);
+
+	if (eb_display_init() == 0) {
+		(void)eb_display_set_window(0, EB_LCD_W - 1, 0, EB_LCD_H - 1);
 	}
+	(void)eb_servo_bus_init();
+	eb_robot_init(&robot);
 
-	eb_robot_run(); /* never returns */
+	eb_stream_run(&robot);
 	return 0;
 }

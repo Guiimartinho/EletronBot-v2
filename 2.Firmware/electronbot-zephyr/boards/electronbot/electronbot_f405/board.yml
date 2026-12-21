@@ -1,0 +1,5 @@
+board:
+  name: electronbot_f405
+  full_name: ElectronBot head board (STM32F405RG)
+  socs:
+    - name: stm32f405xx

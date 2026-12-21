@@ -23,3 +23,10 @@ Thumbs.db
 /legacy/4.CAD-Model/ElectronBot_STLs.zip
 /legacy/4.CAD-Model/ElectronBot_STLs/
 /legacy/4.CAD-Model/PCB_Componentes_STL/
+
+# A local west workspace for the Zephyr firmware (see 2.Firmware/electronbot-zephyr/west.yml)
+/2.Firmware/.west/
+/2.Firmware/zephyr/
+/2.Firmware/modules/
+/2.Firmware/**/build/
+/2.Firmware/**/twister-out*/

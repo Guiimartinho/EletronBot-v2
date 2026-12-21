@@ -71,8 +71,20 @@ struct eb_extra_data {
  */
 #define EB_RX_BUF_BYTES       (EB_STRIPE_BYTES + EB_EXTRA_BYTES) /* 43232 */
 
+/* The device sends this many bytes (telemetry) before each chunk; the host
+ * reads them before it sends the chunk, which paces the stream. */
+#define EB_STATUS_BYTES       32
+
+/* Capacity of a receive buffer: a whole number of packets, so the USB
+ * controller can never write past it, whatever the host sends. */
+#define EB_RX_XFER_BYTES      ((EB_CHUNK_PACKETS + 1) * EB_PACKET_SIZE) /* 43520 */
+
 /* Pack/unpack helpers (implemented in protocol.c). */
 void eb_extra_decode(const uint8_t *buf32, struct eb_extra_data *out);
 void eb_extra_encode(const struct eb_extra_data *in, uint8_t *buf32);
+
+/* Little-endian float32 helpers, also used by the servo bus. */
+float eb_get_le_float(const uint8_t *p);
+void eb_put_le_float(uint8_t *p, float f);
 
 #endif /* ELECTRONBOT_PROTOCOL_H_ */

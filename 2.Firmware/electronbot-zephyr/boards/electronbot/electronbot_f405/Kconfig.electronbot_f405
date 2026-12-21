@@ -1,0 +1,4 @@
+# ElectronBot head board
+
+config BOARD_ELECTRONBOT_F405
+	select SOC_STM32F405XX

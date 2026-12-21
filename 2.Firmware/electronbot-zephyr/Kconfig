@@ -1,0 +1,47 @@
+# ElectronBot head firmware options
+
+mainmenu "ElectronBot head firmware"
+
+menu "ElectronBot"
+
+config EB_BOOT_DELAY_MS
+	int "Pause after USB starts, before the LCD and servos"
+	default 2000
+	help
+	  The original firmware waits 2 s here (HAL_Delay(2000)), giving the
+	  servo boards time to start.
+
+config EB_RESYNC_TIMEOUT_MS
+	int "Quiet time after which a frame starts again at chunk 0"
+	default 500
+	help
+	  Between the chunks of a frame the host does not pause; if it stays
+	  quiet this long, its program stopped, and the next one will start
+	  with chunk 0.
+
+config EB_LCD_TIMEOUT_MS
+	int "Longest wait for an LCD transfer"
+	default 100
+	help
+	  A 60-row stripe takes about 8 ms at 42 MHz.
+
+config EB_SERVO_WRITE_ATTEMPTS
+	int "Attempts for the write half of a servo transaction"
+	default 3
+
+config EB_SERVO_READ_ATTEMPTS
+	int "Attempts for the read half of a servo transaction"
+	default 10
+
+config EB_SHELL
+	bool "Shell commands for bring-up (servo IDs, gains, LCD test)"
+	depends on SHELL
+	default y
+
+module = EB
+module-str = ElectronBot
+source "subsys/logging/Kconfig.template.log_config"
+
+endmenu
+
+source "Kconfig.zephyr"
