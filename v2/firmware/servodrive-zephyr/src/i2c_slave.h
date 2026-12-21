@@ -1,8 +1,8 @@
 /*
  * I2C slave - command interface from the head MCU.
  *
- * Implements the same opcode set as the original ServoDrive (see the table in
- * the project recommendations / robot9.png). The head writes [opcode][float32]
+ * Implements the same opcode set as the original ServoDrive (see the protocol
+ * table in legacy/5.Docs/Images/robot9.png). The head writes [opcode][float32]
  * to set targets/gains and reads back the current angle.
  */
 #ifndef SERVODRIVE_I2C_SLAVE_H_

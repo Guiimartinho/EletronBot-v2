@@ -2,7 +2,7 @@
  * ElectronBot head board - STM32F405RGT6.
  *
  * Pin assignments below follow the original design (SPI1 for the GC9A01 LCD,
- * I2C1 SCL=PB8 / SDA=PB9 for the servo bus). CONFIRM against 1.Hardware before
+ * I2C1 SCL=PB8 / SDA=PB9 for the servo bus). CONFIRM against legacy/1.Hardware before
  * relying on them - marked with TODO where the schematic is the source of truth.
  */
 /dts-v1/;

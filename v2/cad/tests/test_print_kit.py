@@ -14,7 +14,7 @@ import pytest
 
 CAD = Path(__file__).resolve().parents[1]
 KIT = CAD / "print-kit"
-EXPORT = CAD.parents[1] / "4.CAD-Model" / "ElectronBot_STLs.zip"
+EXPORT = CAD.parents[1] / "legacy" / "4.CAD-Model" / "ElectronBot_STLs.zip"
 
 sys.path.insert(0, os.fspath(CAD / "tools"))
 
@@ -125,7 +125,7 @@ def test_quantities():
 # ------------------------------------------------------------------ rebuild
 
 
-@pytest.mark.skipif(not EXPORT.exists(), reason="CAD export 4.CAD-Model/ElectronBot_STLs.zip not present")
+@pytest.mark.skipif(not EXPORT.exists(), reason="CAD export legacy/4.CAD-Model/ElectronBot_STLs.zip not present")
 def test_rebuild_gives_the_committed_files(tmp_path):
     bpk.build(EXPORT, tmp_path)
     for path in [*KIT.glob("*.stl"), KIT / "manifest.csv"]:

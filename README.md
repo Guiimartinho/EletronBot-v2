@@ -20,20 +20,20 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 
 | Path | Contents |
 |---|---|
-| `1.Hardware/` | Altium PCB projects (head board, ServoDrive, SensorBoard, BaseConnector); KiCad copies in `v2/hardware/kicad/` |
-| `2.Firmware/` | STM32 firmware (ElectronBot-fw on F405, ServoDrive-fw on F042) |
-| `3.Software/` | PC host stack: C++ SDK, Unity Studio, tools (driver, calibration) |
-| `4.CAD-Model/` | STEP models and emoji video assets; print-ready STLs in `v2/cad/` |
-| `5.Docs/` | Datasheets, images, large build dependencies |
-| `6.Tests/` | `TestDisplayUSB` end-to-end bring-up kit |
+| `legacy/` | **The original project, unmodified**: the folders below and the author's READMEs (`README.md` in Chinese, `enREADME.md` in English) |
+| `legacy/1.Hardware/` | Altium PCB projects (head board, ServoDrive, SensorBoard, BaseConnector); KiCad copies in `v2/hardware/kicad/` |
+| `legacy/2.Firmware/` | STM32 firmware (ElectronBot-fw on F405, ServoDrive-fw on F042) |
+| `legacy/3.Software/` | PC host stack: C++ SDK, Unity Studio, tools (driver, calibration) |
+| `legacy/4.CAD-Model/` | STEP models and emoji video assets; print-ready STLs in `v2/cad/` |
+| `legacy/5.Docs/` | Datasheets, images, large build dependencies |
+| `legacy/6.Tests/` | `TestDisplayUSB` end-to-end bring-up kit |
 | `v2/` | **New v2 work (kept separate from the upstream tree)** |
 | `docs/` | **v2 documentation (this fork's analysis, roadmap, and plans)** |
-| `docs/upstream/` | Original author READMEs (Chinese + English), preserved |
 
 ## v2 work
 
 New development lives entirely under [`v2/`](v2/), kept separate from the original
-numbered folders so upstream history stays intact and can still be merged.
+project in [`legacy/`](legacy/).
 
 | Phase | Folder | Status |
 |---|---|---|
@@ -60,4 +60,4 @@ PDF renders of the analysis, roadmap, and phase-1 plan live alongside their Mark
 
 ## Credits & license
 
-Original project and hardware/firmware/software design by **[peng-zhihui](https://github.com/peng-zhihui)**. The original author READMEs are preserved under [`docs/upstream/`](docs/upstream/). This fork is distributed under the same license — see [LICENSE](LICENSE).
+Original project and hardware/firmware/software design by **[peng-zhihui](https://github.com/peng-zhihui)**. The original project, with the author's READMEs, is preserved in [`legacy/`](legacy/). This fork is distributed under the same license — see [LICENSE](LICENSE).

@@ -1,7 +1,7 @@
 # ElectronBot v2
 
 New work built on top of the original ElectronBot, kept **separate** from the
-upstream tree (`1.Hardware`..`6.Tests`) so the original history stays intact and
+upstream tree (`legacy/1.Hardware`..`legacy/6.Tests`) so the original history stays intact and
 future upstream changes can still be merged cleanly.
 
 > Everything here is in **English** and lives under `v2/`. The original numbered
@@ -46,6 +46,6 @@ This environment has **no robot and no embedded toolchain**, so:
 The robot stays "thin": the PC renders the face and computes motion; the firmware
 is a bridge that blits pixels and relays joint angles. The Zephyr ports keep the
 **exact host USB protocol** (`v2/firmware/electronbot-zephyr/src/protocol.h`), so
-the unchanged `6.Tests/.../Sample.exe` is the acceptance test for the head port.
+the unchanged `legacy/6.Tests/.../Sample.exe` is the acceptance test for the head port.
 
 See [`../docs/roadmap.md`](../docs/roadmap.md) for the full rationale and risks.

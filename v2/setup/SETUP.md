@@ -23,7 +23,7 @@ The robot is a **raw bulk USB device**, not a COM port. Windows must bind it to
 the libusb driver before any host tool can open it.
 
 Option A - bundled installer:
-- Run `3.Software/_Tools/BotDriver` (libusb-win32 package).
+- Run `legacy/3.Software/_Tools/BotDriver` (libusb-win32 package).
 
 Option B - Zadig (recommended, binds the exact running-app VID/PID):
 1. Plug in the robot and run the **app firmware** (not the bootloader).
@@ -43,7 +43,7 @@ Verify with `check_robot.py` (see section 4).
 For the turnkey test, use the prebuilt hex:
 
 ```
-6.Tests/TestDisplayUSB/_Released/STM32F4 Firmware/ElectronBot-fw.hex
+legacy/6.Tests/TestDisplayUSB/_Released/STM32F4 Firmware/ElectronBot-fw.hex
 ```
 
 Flash over ST-Link/SWD (OpenOCD, target `stm32f4x`), e.g.:
@@ -60,7 +60,7 @@ addresses are unset, so calibrate **one servo at a time**. See
 [`calibrate-servos.md`](calibrate-servos.md) for the full procedure with
 `ServoToolKit`. Summary:
 
-1. Flash `3.Software/_Tools/ServoToolKit`'s own firmware
+1. Flash `legacy/3.Software/_Tools/ServoToolKit`'s own firmware
    (`ElectronBot-fw-servo-toolkit.hex`) onto the head MCU.
 2. Connect a single servo, set its **I2C ID** (one of 2, 4, 6, 8, 10, 12),
    **zero/init angle**, **PID gains** (Kp/Ki/Kv/Kd) and **torque limit**.
@@ -85,7 +85,7 @@ It will:
 ## 5. Run the turnkey display test
 
 ```
-6.Tests/TestDisplayUSB/_Released/Windows EXE/Sample.exe
+legacy/6.Tests/TestDisplayUSB/_Released/Windows EXE/Sample.exe
 ```
 
 Success = console prints **"Robot connected!"** and `happy.mp4` animates on the

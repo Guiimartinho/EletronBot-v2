@@ -15,7 +15,7 @@ import ctypes
 
 DEFAULT_DLL_DIR = os.path.join(
     os.path.dirname(__file__),
-    r"..\..\3.Software\_Tools\AHK-ExpansionPack\ElectronBotSDK",
+    r"..\..\legacy\3.Software\_Tools\AHK-ExpansionPack\ElectronBotSDK",
 )
 DLL_NAME = "ElectronBotSDK-LowLevel.dll"
 

@@ -20,7 +20,7 @@ pip install opencv-python numpy pyvirtualcam
 ```
 - **OBS Studio** installed (provides the "OBS Virtual Camera" backend that `pyvirtualcam` uses on Windows).
 - **Robot DLLs** (from the AHK package, which export `AHK_*`):
-  `3.Software/_Tools/AHK-ExpansionPack/ElectronBotSDK/` →
+  `legacy/3.Software/_Tools/AHK-ExpansionPack/ElectronBotSDK/` →
   `ElectronBotSDK-LowLevel.dll`, `USBInterface.dll`, `opencv_world455.dll`, `libusb0.dll`.
 - **Prerequisite (Phase 0):** driver via Zadig/BotDriver + calibrated servos (ServoToolKit).
 

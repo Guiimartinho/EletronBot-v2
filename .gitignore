@@ -16,10 +16,10 @@ venv/
 Thumbs.db
 
 # CAD exports of the Fusion 360 model (large; the curated print kit is v2/cad/print-kit)
-/4.CAD-Model/*.f3z
-/4.CAD-Model/*.obj
-/4.CAD-Model/*.mtl
-/4.CAD-Model/*.stl
-/4.CAD-Model/ElectronBot_STLs.zip
-/4.CAD-Model/ElectronBot_STLs/
-/4.CAD-Model/PCB_Componentes_STL/
+/legacy/4.CAD-Model/*.f3z
+/legacy/4.CAD-Model/*.obj
+/legacy/4.CAD-Model/*.mtl
+/legacy/4.CAD-Model/*.stl
+/legacy/4.CAD-Model/ElectronBot_STLs.zip
+/legacy/4.CAD-Model/ElectronBot_STLs/
+/legacy/4.CAD-Model/PCB_Componentes_STL/

@@ -1,6 +1,6 @@
 # ElectronBot v2 - Roadmap (Webcam-follow, Zephyr, PC Software)
 
-> Technical revision based on direct reading of the code (`3.Software/SDK`, `_Tools/AHK-ExpansionPack`). Planning document — no code was executed or modified.
+> Technical revision based on direct reading of the code (`legacy/3.Software/SDK`, `_Tools/AHK-ExpansionPack`). Planning document — no code was executed or modified.
 
 ---
 
@@ -21,7 +21,7 @@
 ## 🕳️ Identified gaps
 
 ### Foundation (entirely missing)
-- **No git.** Before touching firmware/SW: `git init` + **backup of the good `.hex`** (`6.Tests/_Released`) for rollback.
+- **No git.** Before touching firmware/SW: `git init` + **backup of the good `.hex`** (`legacy/6.Tests/TestDisplayUSB/_Released`) for rollback.
 - **Written USB protocol spec** (512/224 framing + 32-byte block). Today it only exists implicitly in the code — a **prerequisite** for the Zephyr port.
 - **Reproducible C++ build** (OpenCV 3.4.8 *debug* + `D:\Libraries\...` paths). Only matters if compiling; a Python prototype does not need it.
 

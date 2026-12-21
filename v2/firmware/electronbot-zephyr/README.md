@@ -62,7 +62,7 @@ west flash
    SPI signal API so a stripe DMA overlaps the next USB receive (as the original
    does with its ping-pong buffers).
 3. **Confirm board pins** (CS/DC/RST/backlight, DMA stream) against
-   `1.Hardware/ElectronBot/Main.SchDoc`.
+   `legacy/1.Hardware/ElectronBot/Main.SchDoc`.
 4. **COLMOD**: defaults to 18-bit (0x3A=0x06) like the original; confirm against
    the panel.
 
@@ -71,5 +71,5 @@ west flash
 See [`STATUS.md`](STATUS.md). The protocol/codec logic is unit-testable on the
 host; the firmware itself has **not** been compiled here (no Zephyr SDK in this
 environment) or flashed. The acceptance test for the port is:
-**the unmodified `6.Tests/.../Sample.exe` runs identically against this
+**the unmodified `legacy/6.Tests/.../Sample.exe` runs identically against this
 firmware.**

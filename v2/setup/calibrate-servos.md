@@ -39,7 +39,7 @@ order (raw `SetJointAngles(j1..j6)`) and limits:
 
 5. **Re-flash the normal app firmware** (`ElectronBot-fw.hex`).
 
-## I2C command reference (robot9.png / firmware)
+## I2C command reference (legacy/5.Docs/Images/robot9.png / firmware)
 
 | Opcode | Meaning |
 |---|---|

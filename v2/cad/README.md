@@ -39,7 +39,7 @@ original part names, triangle counts and the offset each part was moved by.
 
 ## Other parts
 
-From the CAD model and the [author's notes](../../docs/upstream/README.en.md):
+From the CAD model and the [author's notes](../../legacy/enREADME.md):
 
 | Part | Qty | Use |
 |---|---|---|
@@ -76,7 +76,7 @@ push rods so they slide easily. His notes link an assembly video by another buil
 
 ## Rebuilding the kit
 
-The kit is extracted from `4.CAD-Model/ElectronBot_STLs.zip`, a body-by-body STL
+The kit is extracted from `legacy/4.CAD-Model/ElectronBot_STLs.zip`, a body-by-body STL
 export of the author's Fusion 360 model (968 files, 165 MB, not kept in git). With
 that file in place:
 

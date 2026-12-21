@@ -1,6 +1,6 @@
 # KiCad projects (converted from Altium)
 
-KiCad 10 versions of the five Altium projects in [`1.Hardware/`](../../../1.Hardware/):
+KiCad 10 versions of the five Altium projects in [`legacy/1.Hardware/`](../../../legacy/1.Hardware/):
 schematic, PCB and project-local symbol and footprint libraries (3D models
 embedded). The Altium projects stay the reference and are not modified; these
 copies make the boards viewable and editable with free tools.
@@ -98,12 +98,12 @@ defaults above to every net, so route new power tracks wider by hand.
   also what the boards show.
 - **ServoDrive MCU.** The symbol is `STM32F030F4P6`; its value reads
   `STM32F030F6/STM32F042F6` (pin-compatible TSSOP-20). The firmware in
-  `2.Firmware/ServoDrive-fw` targets the STM32F042.
+  `legacy/2.Firmware/ServoDrive-fw` targets the STM32F042.
 - **Names.** Library item names were translated: 电容-0402 → `Capacitor-0402`,
   电阻-0402 → `Resistor-0402`, 测试点 → `TestPoint`, 晶振-3Pin → `Crystal-3Pin`,
   晶振-3P → `Crystal-3P`. Field values and descriptions stay as drawn, some in
   Chinese: 测试点 (test point), 村田贴片 (Murata SMD), 显示屏 (display),
   六轴传感器 (6-axis sensor).
-- **For fabrication**, the original Gerbers in `1.Hardware/<Board>/Gerber/` remain
+- **For fabrication**, the original Gerbers in `legacy/1.Hardware/<Board>/Gerber/` remain
   the known-good files; Gerbers plotted from these projects have not been compared
   with them.

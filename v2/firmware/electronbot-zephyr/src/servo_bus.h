@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include "protocol.h"
 
-/* I2C opcodes (see docs/recommendations + robot9.png). */
+/* I2C opcodes (servo protocol table: legacy/5.Docs/Images/robot9.png). */
 #define EB_SERVO_SET_ANGLE     0x01
 #define EB_SERVO_SET_VEL       0x02
 #define EB_SERVO_SET_TORQUE    0x03

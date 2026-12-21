@@ -1,6 +1,6 @@
 # Status: KiCad conversion
 
-Converted with KiCad 10.0.0 from the Altium projects in `1.Hardware/` and checked
+Converted with KiCad 10.0.0 from the Altium projects in `legacy/1.Hardware/` and checked
 board by board. The checks ran on the committed files with `kicad-cli` and KiCad's
 `pcbnew` Python module.
 
@@ -55,7 +55,7 @@ connection difference; the netlist check above is the authority.
 ## Not verified
 
 - **Gerbers.** Gerbers plotted from these projects have not been compared with the
-  original `1.Hardware/<Board>/Gerber/`. Use the original Gerbers to fabricate.
+  original `legacy/1.Hardware/<Board>/Gerber/`. Use the original Gerbers to fabricate.
 - **Zone refill.** The copper pours are Altium's fills. Refilling them in KiCad with
   the ported rules was not tried and may differ slightly from the Altium pours.
 - **GUI review.** The projects were loaded by `kicad-cli` (ERC, DRC, netlist, PDF

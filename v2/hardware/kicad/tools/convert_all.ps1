@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Regenerates the KiCad projects in v2/hardware/kicad from the Altium projects in 1.Hardware.
+  Regenerates the KiCad projects in v2/hardware/kicad from the Altium projects in legacy/1.Hardware.
 
 .DESCRIPTION
   For each board: copies the Altium project files to a work folder (the originals are
@@ -27,7 +27,7 @@ foreach ($exe in $python, $kicad) { if (-not (Test-Path $exe)) { throw "not foun
 
 foreach ($name in $Board) {
   $folder = $name.ToLowerInvariant()
-  $source = Join-Path $repo "1.Hardware\$name"
+  $source = Join-Path $repo "legacy\1.Hardware\$name"
   $target = Join-Path $repo "v2\hardware\kicad\$folder"
   if (-not (Test-Path $source)) { throw "Altium project not found: $source" }
   if ((Test-Path $target) -and -not $Force) { throw "$target exists; pass -Force to regenerate it" }
