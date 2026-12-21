@@ -106,9 +106,9 @@ stage_renode() {
 	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf
 	rm -rf "$out" && mkdir -p "$out"
 	[ -f "$elf" ] || { echo "no head ELF: run the builds stage first"; return 1; }
-	cd "$WORK" || return 1
-	renode-test --results-dir "$out" --variable "ELF:$elf" \
-		"$HEAD_APP/tests/renode/head.robot"
+	# The renode-test wrapper always puts its results in the current folder.
+	cd "$out" || return 1
+	renode-test --variable "ELF:$elf" "$HEAD_APP/tests/renode/head.robot"
 }
 
 stage_report() {
