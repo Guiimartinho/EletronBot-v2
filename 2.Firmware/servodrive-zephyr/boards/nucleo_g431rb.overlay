@@ -1,0 +1,58 @@
+/*
+ * ServoDrive on a NUCLEO-G431RB, everything on the Arduino header:
+ *
+ *   H-bridge   TIM3 CH1 PA6 (D12), CH2 PA7 (D11), 48 kHz: the original's pins
+ *   pot        ADC1 IN1 PA0 (A0); the original uses PA4
+ *   head bus   I2C1 SCL PB8 (D15), SDA PB9 (D14); the original uses PA9/PA10
+ */
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	servodrive {
+		compatible = "electronbot,servodrive";
+		pwms = <&pwm3 1 PWM_NSEC(20833) PWM_POLARITY_NORMAL>,
+		       <&pwm3 2 PWM_NSEC(20833) PWM_POLARITY_NORMAL>;
+		io-channels = <&adc1 1>;
+		i2c-bus = <&i2c1>;
+	};
+};
+
+/* SPI1 uses PA6 and PA7 on this board; the motor needs them. */
+&spi1 {
+	status = "disabled";
+};
+
+&timers3 {
+	st,prescaler = <0>;
+	status = "okay";
+
+	pwm3: pwm {
+		pinctrl-0 = <&tim3_ch1_pa6 &tim3_ch2_pa7>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
+
+/* ADC1 and ADC2 share a parent node that holds the clock settings. */
+&adc12_common {
+	st,adc-clock-source = "SYNC";
+	st,adc-prescaler = <4>;
+	status = "okay";
+};
+
+&adc1 {
+	pinctrl-0 = <&adc1_in1_pa0>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
