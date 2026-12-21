@@ -53,7 +53,7 @@ static void engine_main(void *a, void *b, void *c)
 }
 
 /* A face for the round screen: two eyes looking towards (dx, dy). Pixels
- * are stored B, G, R, as the SDK sends OpenCV images. */
+ * are stored R, G, B, as the SDK sends them (it converts OpenCV's BGR). */
 static void draw_face(uint8_t *img, int dx, int dy, uint8_t tint)
 {
 	for (int y = 0; y < EB_LCD_H; y++) {
@@ -76,9 +76,9 @@ static void draw_face(uint8_t *img, int dx, int dy, uint8_t tint)
 					r = g = b = 8;
 				}
 			}
-			px[0] = b;
+			px[0] = r;
 			px[1] = g;
-			px[2] = r;
+			px[2] = b;
 		}
 	}
 }

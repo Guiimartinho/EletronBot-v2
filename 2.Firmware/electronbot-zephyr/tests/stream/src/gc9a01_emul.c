@@ -150,15 +150,20 @@ int gc9a01_emul_save_ppm(const char *path)
 	if (fd < 0) {
 		return -EIO;
 	}
+	/* The panel's subpixels are in BGR order; MADCTL's BGR bit (set by the
+	 * original firmware) makes it show memory bytes as R, G, B, which is
+	 * what the host SDK sends. Without the bit, red and blue swap. */
+	bool rgb = (st.madctl & 0x08) != 0;
+
 	nsi_host_write(fd, header, sizeof(header) - 1);
 	for (int y = 0; y < GC9A01_H; y++) {
 		for (int x = 0; x < GC9A01_W; x++) {
 			const uint8_t *px = &st.ram[(y * GC9A01_W + x) * 3];
 
 			/* 18-bit colour: the panel uses the top 6 bits of each byte. */
-			row[3 * x] = px[2] & 0xFC;
+			row[3 * x] = (rgb ? px[0] : px[2]) & 0xFC;
 			row[3 * x + 1] = px[1] & 0xFC;
-			row[3 * x + 2] = px[0] & 0xFC;
+			row[3 * x + 2] = (rgb ? px[2] : px[0]) & 0xFC;
 		}
 		nsi_host_write(fd, row, sizeof(row));
 	}
