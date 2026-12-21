@@ -1,0 +1,2 @@
+# The head firmware's options: its servo bus code is the I2C controller here.
+rsource "../../../electronbot-zephyr/Kconfig"
