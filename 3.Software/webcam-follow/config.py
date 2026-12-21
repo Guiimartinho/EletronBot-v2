@@ -1,7 +1,7 @@
 """Configuration for the face-tracking webcam app.
 
 All tunable parameters live here. Adjust during first-run calibration
-(especially `yaw_sign`, see README).
+(especially `yaw_sign` and `pitch_sign`, see README).
 """
 from dataclasses import dataclass
 
@@ -33,6 +33,16 @@ class Config:
     yaw_limit: float = 85.0     # clamp (mechanical limit is +/- 90)
     yaw_sign: int = +1          # +1 or -1; determine on first run (see README)
     recenter_gain: float = 0.02 # how fast yaw returns to 0 when no face
+
+    # --- attention (vertical position -> head pitch, joint j1) ---
+    pitch_gain: float = 10.0    # head pitch (deg) for a face at the top or bottom edge
+    pitch_limit: float = 12.0   # clamp (mechanical limit is +/- 15)
+    pitch_ema: float = 0.15     # share of the remaining way the head moves per tick
+    pitch_max_rate: float = 1.5 # max pitch change per tick (deg)
+    pitch_sign: int = +1        # +1 or -1; determine on first run (see README)
+    nod_depth: float = 4.0      # the nod when someone arrives (deg); 0 = no nod
+    nod_ticks: int = 12         # how long the nod lasts (ticks)
+    reacquire_s: float = 1.0    # a face after this long without one is someone arriving
 
     # --- display ---
     eyes_path: str = "assets/eyes.jpg"   # 240x240 image shown on the robot face
