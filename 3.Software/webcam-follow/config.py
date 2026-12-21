@@ -18,6 +18,10 @@ class Config:
     cam_index: int = 0          # robot's UVC camera (may not be 0; see README)
     camera_rotated_180: bool = True   # robot camera is mounted upside-down
 
+    # --- face detection and tracking ---
+    detector: str = "auto"      # auto | yunet | haar (auto: YuNet when its model is there)
+    models_dir: str = ""        # another folder to look for the YuNet model in
+
     # --- control loop (horizontal axis -> body yaw, joint j6) ---
     kp: float = 6.0             # proportional gain (deg per normalized error tick)
     ema: float = 0.4            # error smoothing factor [0..1], higher = snappier
