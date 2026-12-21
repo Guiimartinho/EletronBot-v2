@@ -39,6 +39,8 @@ targeting an RTOS-capable dev board (default `nucleo_g431rb`). It is:
 - a working blueprint for Option B, and
 - a place to develop/validate the control law (the DCE/PID) with a real RTOS,
 
-without pretending it runs on the existing 6 KB board. The control algorithm is
-identical to the original so it can later be folded back into the LL build if
-desired. The DCE math is validated by a host reference test.
+without pretending it runs on the existing 6 KB board. Its I2C commands, control
+law and settings are the original's, so a board running it can stand in for an
+original ServoDrive on the head's bus. It builds for `nucleo_g431rb` and is
+tested on `native_sim` in a closed loop, against an emulated joint and the head
+firmware's own servo bus code.

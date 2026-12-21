@@ -1,23 +1,16 @@
-# Phase 3 (ServoDrive RTOS) - Status
+# ServoDrive firmware (Zephyr): status
 
-| Item | Status | Notes |
+| Item | Status | How it is known |
 |---|---|---|
-| MCU/RTOS feasibility decision | Complete | `1.Hardware/servodrive-v2/DESIGN.md` |
-| DCE control law (`pid.c`) | **Verified (Python reference)** | 4 tests: convergence, clamp, rest |
-| Motor H-bridge driver (`motor.c`) | Code-complete | PWM sign-magnitude |
-| Encoder/pot ADC (`encoder.c`) | Code-complete | Linear calibration |
-| I2C target decode (`i2c_slave.c`) | Code-complete | Driver registration = TODO |
-| Control thread (`main.c`) | Code-complete | 200 Hz, original defaults |
-| Board overlay | Draft | Confirm pins for target board |
-| Compiles with west/Zephyr SDK | **Not done here** | No Zephyr SDK in this environment |
-| Runs on hardware | **Pending hardware** | Needs an RTOS-capable board (respin) |
+| Zephyr on the original board (STM32F042, 6 KB RAM) | Not possible; the original firmware stays | `1.Hardware/servodrive-v2/DESIGN.md` |
+| I2C commands and answers, as the original | Works | The head firmware's own servo bus code against this firmware, on an emulated bus (`tests/control`) |
+| Control law, as the original | Works | Unit checks and a closed loop against an emulated joint, in C (`tests/control`) and in Python (`tests/test_dce_reference.py`) |
+| Settings in flash, the original's defaults | Works | Stored, reloaded as after a power cycle, first-boot defaults (`tests/control`) |
+| New I2C address (0x21) | Works | Answered at the old address, then the new one, kept in flash |
+| Builds for `nucleo_g431rb` | Yes | Zephyr 4.5.1: about 55 KB of flash, 12 KB of RAM |
+| Runs on a real board | **Not yet** | Needs a NUCLEO-G431RB (or a respun ServoDrive), a motor with a potentiometer and an H-bridge |
 
-**Decision recorded:** the F042 (6 KB RAM) cannot host Zephyr; production keeps
-the bare-metal LL build. This Zephyr firmware targets a respun, larger MCU
-(default `nucleo_g431rb`) and serves as the RTOS blueprint + control-law sandbox.
-
-**Verified without hardware:** the DCE/PID control law converges and is bounded
-(Python reference, `tests/test_dce_reference.py`, 4 tests pass).
-
-**Not verified:** compilation, the I2C target on a real bus, PWM/ADC timing.
-Requires the toolchain and target hardware.
+**Not covered by emulation:**
+- the STM32 I2C target and ADC drivers on the real chip;
+- the PWM timing;
+- tuning the gains for the real joint. The defaults are the original's, tuned for the original motor and gearbox.
