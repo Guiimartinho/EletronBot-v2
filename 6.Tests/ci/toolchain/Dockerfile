@@ -55,12 +55,13 @@ ENV PATH=/opt/renode:$PATH \
     HOME=/work/home \
     CCACHE_DIR=/work/ccache
 
-# The work and report volumes start out owned by the user the container runs
-# as (a new named volume takes the ownership of the image directory).
-RUN mkdir -p /work /reports && chown 1000:1000 /work /reports
-
-RUN cmake --version | head -1 && west --version && dtc --version \
+# Check the tools (with a throw-away home: tools write their settings there).
+RUN export HOME=/tmp && cmake --version | head -1 && west --version && dtc --version \
  && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
  && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; print('python ok')"
+
+# Last step: the work and report volumes start out owned by the user the
+# container runs as (a new named volume copies the image directory).
+RUN mkdir -p /work/home /reports && chown -R 1000:1000 /work /reports
 
 WORKDIR /repo
