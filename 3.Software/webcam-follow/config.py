@@ -1,7 +1,7 @@
 """Configuration for the face-tracking webcam app.
 
 All tunable parameters live here. Adjust during first-run calibration
-(especially `yaw_sign` and `pitch_sign`, see README).
+(especially `yaw_sign`, `pitch_sign` and `gaze_x_sign`, see README).
 """
 from dataclasses import dataclass
 
@@ -45,7 +45,13 @@ class Config:
     reacquire_s: float = 1.0    # a face after this long without one is someone arriving
 
     # --- display ---
-    eyes_path: str = "assets/eyes.jpg"   # 240x240 image shown on the robot face
+    face_mode: str = "reactive" # reactive (eyes that follow and blink) | static (eyes_path)
+    eyes_path: str = "assets/eyes.jpg"   # 240x240 image for the static mode
+    gaze_x_sign: int = -1       # the display faces the person: the camera's right is its left
+    blink_min_s: float = 2.5    # time between blinks, random in [min, max]
+    blink_max_s: float = 6.0
+    happy_s: float = 1.2        # the eyes smile this long when someone arrives
+    sleepy_after_s: float = 15.0  # with nobody in view this long, the eyes get sleepy
 
     # --- output ---
     target_fps: int = 30
