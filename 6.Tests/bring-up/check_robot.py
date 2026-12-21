@@ -23,9 +23,9 @@ DLL_NAME = "ElectronBotSDK-LowLevel.dll"
 def check_python_bitness():
     bits = 64 if sys.maxsize > 2**32 else 32
     print(f"[info] Python is {bits}-bit ({sys.version.split()[0]})")
-    if bits == 64:
-        print("       NOTE: the bundled SDK DLLs may be 32-bit. If the DLL fails "
-              "to load, retry with a 32-bit Python.")
+    if bits != 64:
+        print("       NOTE: the SDK DLLs are 64-bit (x64): a 32-bit Python cannot "
+              "load them. Use a 64-bit Python.")
     return bits
 
 
@@ -69,7 +69,7 @@ def load_dll(dll_dir: str):
         return lib
     except OSError as e:
         print(f"  [fail] could not load DLL: {e}")
-        print("        likely a bitness mismatch or a missing sibling DLL "
+        print("        likely a 32-bit Python or a missing sibling DLL "
               "(USBInterface/opencv/libusb).")
         return None
 

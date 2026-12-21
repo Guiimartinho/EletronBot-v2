@@ -6,6 +6,7 @@
 # Stages, in order (default: all of them):
 #   workspace  Zephyr workspace in /work/ws from 2.Firmware/electronbot-zephyr/west.yml
 #   python     pytest over the Python code and the reference tests, with coverage
+#   webcam     the webcam-follow app driving its emulated robot (log and animation)
 #   zephyr     Twister on native_sim (emulated LCD, servos, USB host), with coverage
 #   builds     firmware for the real boards, with memory use
 #   renode     the head firmware's ELF booted on an emulated STM32F405 (Renode)
@@ -22,13 +23,23 @@ WS=$WORK/ws
 HEAD_APP=$REPO/2.Firmware/electronbot-zephyr
 SERVO_APP=$REPO/2.Firmware/servodrive-zephyr
 SERVO_BOARD=${SERVO_BOARD:-nucleo_g431rb}
+WEBCAM_APP=$REPO/3.Software/webcam-follow
 
-ALL=(workspace python zephyr builds renode report)
+ALL=(workspace python webcam zephyr builds renode report)
 STAGES=("$@")
 [ ${#STAGES[@]} -eq 0 ] && STAGES=("${ALL[@]}")
 
 mkdir -p "$REPORTS/status" "$REPORTS/logs" "$WORK"
 export COVERAGE_FILE=$WORK/.coverage
+# Where the webcam app and its tests find the YuNet model (see fetch_models).
+export WEBCAM_FOLLOW_MODELS=$WORK/models
+
+# The webcam app's face-detection model, downloaded once (pinned and
+# checksummed). Without it the YuNet tests are skipped and the app uses Haar.
+fetch_models() {
+	python3 "$WEBCAM_APP/models/fetch.py" --dest "$WEBCAM_FOLLOW_MODELS" \
+		|| echo "no YuNet model: its tests are skipped"
+}
 
 stage_workspace() {
 	mkdir -p "$WS/manifest"
@@ -48,12 +59,23 @@ stage_workspace() {
 stage_python() {
 	local out=$REPORTS/python
 	rm -rf "$out" && mkdir -p "$out"
+	fetch_models
 	cd "$REPO" || return 1
 	python3 -m pytest 2.Firmware 3.Software 4.CAD-Model -q -p no:cacheprovider \
 		--junitxml="$out/junit.xml" \
 		--cov=2.Firmware --cov=3.Software --cov=4.CAD-Model \
 		--cov-report=term --cov-report=html:"$out/coverage" \
 		--cov-report=json:"$out/coverage.json"
+}
+
+stage_webcam() {
+	local out=$REPORTS/webcam
+	rm -rf "$out" && mkdir -p "$out"
+	fetch_models
+	cd "$out" || return 1
+	# The emulator's scripted visit is 14 s: 420 frames at 30 fps.
+	python3 "$WEBCAM_APP/main.py" --sim --no-vcam --frames 420 \
+		--log "$out/run.json" --record "$out/run.webp"
 }
 
 stage_zephyr() {

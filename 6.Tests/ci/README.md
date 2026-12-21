@@ -8,6 +8,7 @@ results as an HTML report.
 |---|---|
 | `workspace` | Zephyr workspace in the `electronbot-work` volume, from `2.Firmware/electronbot-zephyr/west.yml` (Zephyr v4.5.1, CMSIS and the STM32 HAL only) |
 | `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model`, with line coverage |
+| `webcam` | The webcam-follow app (`3.Software/webcam-follow`) driving its emulated robot for the 14 s scripted visit: a log, charts of where the person is and where the robot points, and an animation of what the app saw |
 | `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos and a host on a virtual USB bus, with coverage of the firmware sources (lcov) |
 | `builds` | The firmware for the real boards (`electronbot_f405`, and the ServoDrive reference board), with memory use and the `.elf`, `.bin` and `.hex` files |
 | `renode` | The head firmware's ELF booted on Renode's STM32F4 model |
@@ -19,7 +20,10 @@ results as an HTML report.
 - CMake, Ninja, `dtc`, `gcc-multilib` (for 32-bit `native_sim`) and `lcov`;
 - the minimal Zephyr SDK 1.0.1 with only the ARM toolchain (about 170 MB instead of the 2 GB full SDK);
 - Renode 1.17.1 (portable);
-- the Zephyr Python requirements, `pytest-cov`, OpenCV (headless), NumPy and Pillow.
+- the Zephyr Python requirements;
+- the host software's packages, in their own layer: `pytest-cov`, OpenCV with the contrib modules (headless; the KCF and CSRT trackers, and the Haar detector of OpenCV 5), NumPy, Pillow and pyvirtualcam.
+
+The `python` and `webcam` stages download the webcam app's face-detection model (YuNet, about 230 KB, pinned and checked against its SHA-256) once, into `/work/models`.
 
 The image takes about 2.3 GB, and the Zephyr workspace about 2 GB in its volume.
 

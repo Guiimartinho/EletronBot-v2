@@ -1,15 +1,12 @@
-"""Unit tests for the yaw controller (pure logic, no hardware).
+"""Unit tests for the controllers (pure logic, no hardware).
 
 Run from the webcam-follow folder:
     python -m pytest tests/ -v
 """
-import os
-import sys
+import pytest
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
-from config import Config          # noqa: E402
-from controller import YawController  # noqa: E402
+from config import Config
+from controller import PitchController, Presence, YawController
 
 WIDTH = 640
 
@@ -86,3 +83,80 @@ def test_no_face_from_zero_stays_zero():
     ctl = fresh()
     ctl.update(None, WIDTH)
     assert ctl.yaw == 0.0
+
+
+# --- head pitch (attention) ---
+
+HEIGHT = 480
+
+
+def run_pitch(ctl, cy, ticks):
+    for _ in range(ticks):
+        ctl.update(cy, HEIGHT)
+    return ctl.pitch
+
+
+def test_head_tilts_towards_a_face_above_or_below():
+    assert run_pitch(PitchController(Config()), HEIGHT * 0.1, 200) == pytest.approx(8.0, abs=0.1)
+    assert run_pitch(PitchController(Config()), HEIGHT * 0.9, 200) == pytest.approx(-8.0, abs=0.1)
+
+
+def test_pitch_sign_inverts_the_tilt():
+    cfg = Config()
+    cfg.pitch_sign = -1
+    assert run_pitch(PitchController(cfg), HEIGHT * 0.1, 200) < -7.0
+
+
+def test_pitch_is_rate_limited_and_clamped():
+    cfg = Config()
+    cfg.pitch_gain = 100.0
+    ctl = PitchController(cfg)
+    assert abs(ctl.update(0, HEIGHT)) == pytest.approx(cfg.pitch_max_rate)
+    assert run_pitch(ctl, 0, 500) == pytest.approx(cfg.pitch_limit)
+
+
+def test_head_levels_out_without_a_face():
+    ctl = PitchController(Config())
+    run_pitch(ctl, HEIGHT * 0.1, 200)
+    assert abs(run_pitch(ctl, None, 300)) < 0.1
+
+
+def test_nod_when_someone_arrives():
+    cfg = Config()
+    ctl = PitchController(cfg)
+    track = [ctl.update(HEIGHT / 2, HEIGHT, arrived=(i == 0)) for i in range(cfg.nod_ticks + 5)]
+    assert min(track) == pytest.approx(-cfg.nod_depth)       # down first (pitch_sign +1)
+    assert track.index(min(track)) == cfg.nod_ticks // 2 - 1
+    assert track[cfg.nod_ticks - 1:] == [0.0] * 6             # and back level
+
+
+def test_no_nod_when_disabled():
+    cfg = Config()
+    cfg.nod_depth = 0.0
+    ctl = PitchController(cfg)
+    assert all(ctl.update(HEIGHT / 2, HEIGHT, arrived=(i == 0)) == 0.0 for i in range(20))
+
+
+# --- presence ---
+
+def test_arrivals_ignore_short_dropouts():
+    p = Presence(reacquire_s=1.0)
+    p.update(True, 0.0)
+    assert p.arrived and p.present and p.arrived_at == 0.0
+    p.update(True, 0.1)
+    assert not p.arrived
+    p.update(False, 0.2)
+    assert not p.present and p.absent_for(0.5) == pytest.approx(0.4)
+    p.update(True, 0.5)
+    assert not p.arrived                    # back within a second: the same visit
+    p.update(False, 0.6)
+    p.update(True, 2.0)
+    assert p.arrived and p.arrived_at == 2.0
+    assert p.absent_for(2.0) == 0.0
+
+
+def test_absent_for_counts_from_the_start_when_nobody_came():
+    p = Presence()
+    assert p.absent_for(1.0) == 0.0
+    p.update(False, 3.0)
+    assert p.absent_for(5.0) == pytest.approx(2.0)

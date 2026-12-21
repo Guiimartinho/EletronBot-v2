@@ -8,6 +8,8 @@
 # Python
 __pycache__/
 *.pyc
+.coverage
+htmlcov/
 .venv/
 venv/
 
@@ -23,6 +25,10 @@ Thumbs.db
 /legacy/4.CAD-Model/ElectronBot_STLs.zip
 /legacy/4.CAD-Model/ElectronBot_STLs/
 /legacy/4.CAD-Model/PCB_Componentes_STL/
+
+# Downloaded by 3.Software/webcam-follow/models/fetch.py
+/3.Software/webcam-follow/models/*.onnx
+/3.Software/webcam-follow/models/*.part
 
 # A local west workspace for the Zephyr firmware (see 2.Firmware/electronbot-zephyr/west.yml)
 /2.Firmware/.west/

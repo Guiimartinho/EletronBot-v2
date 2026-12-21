@@ -2,6 +2,11 @@
 
 > 100% PC-side prototype (Python), driving the ElectronBot via the C-ABI DLL from the AHK package. No C++ compilation, no firmware changes.
 
+> **Built.** The app is in [`3.Software/webcam-follow`](../3.Software/webcam-follow/README.md); its README has the install and the options. It differs from this plan in three ways:
+> - **The display is written before every `Sync()`.** The SDK keeps two frame buffers and swaps them at each sync, so an image set once, as in §8, shows in every other frame only, alternating with black.
+> - **No res10 SSD (Caffe) detector.** OpenCV 5 has no Caffe importer, and its main package has no Haar detector. The app uses YuNet, OpenCV's ONNX face detector, and gets Haar from the contrib package.
+> - **All of §12 is done:** a DNN detector, a tracker between detections, head pitch and reactive eyes. An emulator (`--sim`) runs the whole app with no hardware.
+
 ---
 
 ## 1. Scope and principle
@@ -24,7 +29,7 @@ pip install opencv-python numpy pyvirtualcam
   `ElectronBotSDK-LowLevel.dll`, `USBInterface.dll`, `opencv_world455.dll`, `libusb0.dll`.
 - **Prerequisite (Phase 0):** driver via Zadig/BotDriver + calibrated servos (ServoToolKit).
 
-> ⚠️ Are the robot DLLs **x86 (32-bit)**? Verify the architecture and use a **Python of the same bitness** so `ctypes` matches. (Check with `dumpbin /headers` or by attempting `LoadLibrary`.)
+> The robot DLLs are **x64** (their PE headers say so), so `ctypes` needs a **64-bit Python**.
 
 ---
 
@@ -235,7 +240,7 @@ finally:
 
 ## 11. Phase-specific risks
 
-- **DLL bitness × Python** (likely x86) — use a Python of the same architecture.
+- **DLL bitness × Python** — the DLLs are x64: use a 64-bit Python.
 - **C1**: each `sync()` sends a full frame; keep the rate at ~20–30 Hz and the eyes static.
 - **C4**: 180° rotation already handled in `read_upright`; also verify the vcam output.
 - **`sign`** undefined until the 1st calibration.

@@ -27,26 +27,37 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 |---|---|---|
 | [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five Altium boards of `legacy/1.Hardware` converted to KiCad 10 (schematic, PCB, libraries), with the conversion tools | Netlists match the Altium schematics 1:1 |
 | [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Feasibility study and MCU choice for an RTOS-capable joint board | n/a |
-| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; the host SDK is unchanged | 3 protocol tests pass; not built yet |
-| [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Phase 3: reference servo firmware on Zephyr (`nucleo_g431rb`; the board's STM32F042 is too small for Zephyr) | 4 control-law tests pass; not built yet |
-| [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | Phase 1: face-tracking virtual webcam (Python, drives the robot through the SDK DLL) | 9 unit tests pass |
+| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; the host SDK is unchanged | Builds; 12 tests against an emulated LCD, servos and USB host; boots on Renode; not flashed yet |
+| [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Phase 3: reference servo firmware on Zephyr (`nucleo_g431rb`; the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware; not on a real board yet |
+| [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | Phase 1: face-tracking virtual webcam (Python, drives the robot through the SDK DLL), with an emulator of the robot | 112 tests (99% line coverage) and a closed-loop run against the emulator; not run on the robot yet |
 | [`4.CAD-Model/`](4.CAD-Model/) | 3D-print kit: the printed parts as binary STL with English names, quantities, and the other parts to buy | 28 tests pass |
 | [`5.Docs/`](5.Docs/) | This fork's analysis, roadmap, and plans (see [Documentation](#documentation)) | — |
 | [`6.Tests/bring-up/`](6.Tests/bring-up/) | Phase 0: driver, flashing, and servo-calibration guides, plus a read-only connection check | Script syntax OK |
+| [`6.Tests/ci/`](6.Tests/ci/) | The CI: builds, tests, coverage and emulation of all of the above, in one Docker container that publishes an HTML report | Every stage passes |
 
 The `STATUS.md` files in these folders say exactly what is verified and what still needs hardware.
 
 ## Tests
 
-This environment has **no robot and no embedded toolchain**, so the pure-logic parts run as real tests on the PC: the webcam yaw controller, the USB protocol byte layout and framing, the servo control law, and the print kit. From the repository root:
+Everything that can be checked without the robot runs in the CI, [`6.Tests/ci/`](6.Tests/ci/README.md): one Docker container with Zephyr 4.5.1, its SDK and Renode, which publishes an HTML report.
+
+| Stage | What runs | Last result |
+|---|---|---|
+| `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model` | 153 tests pass; 97% line coverage |
+| `webcam` | The webcam app driving its emulated robot through a 14 s visit | The face is found in all 345 frames in which the person is in view, and never while they are away |
+| `zephyr` | Twister on `native_sim`: the firmware against an emulated LCD, servos and USB host | 23 tests pass; 87% line coverage of the firmware sources |
+| `builds` | The firmware for the real boards | Head: 114 KB of flash; servo: 55 KB |
+| `renode` | The head firmware booted on an emulated STM32F405 | 2 tests pass |
+
+The Python tests also run without the container, from the repository root:
 
 ```bash
 python -m pytest 2.Firmware 3.Software 4.CAD-Model -q
 ```
 
-That is 44 tests; the print-kit rebuild test is skipped when the CAD export is not present (see [`4.CAD-Model/`](4.CAD-Model/)).
+A few are skipped there when what they need is missing: the CAD export, the YuNet model, OpenCV's contrib trackers, or a C compiler.
 
-Still pending hardware: driver binding, flashing, the Zephyr builds (they need the Zephyr SDK and `west`), and anything that touches the real USB, SPI, I2C, or servos. Those points are marked `TODO` in the code and listed in each `STATUS.md`.
+Still pending hardware: driver binding, flashing, and anything that touches the real USB, SPI, I2C or servos. Each `STATUS.md` lists them.
 
 The Zephyr head firmware keeps the **exact host USB protocol** ([`protocol.h`](2.Firmware/electronbot-zephyr/src/protocol.h)), so the unchanged `legacy/6.Tests/TestDisplayUSB/_Released/Windows EXE/Sample.exe` is its acceptance test.
 

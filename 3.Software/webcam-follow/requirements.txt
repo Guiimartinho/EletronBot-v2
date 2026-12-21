@@ -1,3 +1,9 @@
-opencv-python>=4.5
+# OpenCV with the contrib modules: the KCF and CSRT trackers and, from
+# OpenCV 5 on, the Haar detector. Plain opencv-python also works (YuNet
+# detector, MIL and template trackers). Install only one of the two: they
+# share the cv2 module.
+opencv-contrib-python>=4.8
 numpy>=1.21
 pyvirtualcam>=0.10
+# For --record to .gif or .webp.
+pillow>=9.0
