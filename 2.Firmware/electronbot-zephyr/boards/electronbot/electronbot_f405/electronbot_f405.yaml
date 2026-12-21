@@ -1,0 +1,14 @@
+identifier: electronbot_f405
+name: ElectronBot head board (STM32F405RG)
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 128
+flash: 1024
+supported:
+  - gpio
+  - i2c
+  - spi
+  - uart
+  - usbd

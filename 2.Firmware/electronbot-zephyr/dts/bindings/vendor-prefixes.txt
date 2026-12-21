@@ -1,0 +1,2 @@
+# Vendor prefixes of this application's devicetree bindings.
+electronbot	ElectronBot (open-source desktop robot)
