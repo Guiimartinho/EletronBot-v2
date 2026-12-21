@@ -1,0 +1,3 @@
+# KiCad writes CRLF on Windows and LF elsewhere: store LF so a save on any
+# platform only shows the lines that changed
+* text=auto eol=lf
