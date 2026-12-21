@@ -1,24 +1,21 @@
-# Phase 2 (Zephyr head firmware) - Status
+# Head firmware (Zephyr): status
 
-| Item | Status | Notes |
+| Item | Status | How it is known |
 |---|---|---|
-| Wire-protocol spec (`protocol.h`) | Complete | Byte-compatible with host SDK |
-| Protocol layout + framing math | **Verified (Python reference)** | `tests/test_protocol_layout.py` - 4 tests pass |
-| Extra-data codec (`protocol.c`) | Code-complete | C not compiled here; layout validated by the reference test |
-| USB framing state machine (`usb_app.c`) | Complete | Endpoint glue is the integration TODO |
-| GC9A01 driver (`display.c`) | Code-complete | Sync transfers; DMA overlap = TODO |
-| I2C servo master (`servo_bus.c`) | Code-complete | Matches original opcodes/addresses |
-| Orchestration (`robot.c`) | Code-complete | Joint mapping/limits + 2s boot guard |
-| Board definition (F405) | Draft | **Pins must be confirmed vs schematic** |
-| Compiles with west/Zephyr SDK | **Not done here** | No Zephyr SDK in this environment |
-| Flashed / runs on hardware | **Pending hardware** | Acceptance = Sample.exe works unchanged |
+| USB descriptors (device, configuration, strings) | Same as the original | Compared byte for byte with the legacy sources, on a virtual USB bus (`tests/stream`) |
+| Face stream (4 chunks, 32-byte status, 224-byte tail) | Works | Emulated host doing what `USBInterface.dll` does; frames land on the emulated LCD |
+| GC9A01 init and stripes (SPI with DMA) | Works | Init table equal to the original's (`tests/test_legacy_reference.py`); emulated panel; Renode |
+| Joints over I2C (original 5-byte messages) | Works | Six emulated ServoDrives: set points, enable, out-of-range, missing servo |
+| Resync after a host restart in the middle of a frame | Works | `tests/stream` |
+| Board pins and clocks | Same as the original CubeMX project | Checked against `ElectronBot-fw.ioc` |
+| Builds for `electronbot_f405` | Yes | Zephyr 4.5.1, SDK 1.0.1: about 114 KB of flash (11%), 108 KB of RAM (85%) |
+| Boots on an emulated STM32F405 | Yes | Renode (`tests/renode`): LCD lines, shell, empty I2C bus |
+| Line coverage of the firmware sources | 83% (91% of functions) | Twister + lcov in the CI |
+| Flashed on the real head | **Not yet** | Needs the hardware: see `6.Tests/bring-up` |
 
-**Verified without hardware:** the protocol byte-layout and framing arithmetic
-(`4*(43008+192)=172800`, stripe=43200, rx-buf=43232, 32-byte extra block with
-enable + 6 little-endian floats) via an equivalent Python reference test
-(`tests/test_protocol_layout.py`, 4 tests pass). This validates the design; the
-C is not compiled in this environment.
+**Not covered by emulation:**
+- the OTG HS controller with the ULPI PHY (Renode has no model of it, and `native_sim` uses a virtual controller);
+- the real SPI timing at 42 MHz;
+- the electrical I2C bus.
 
-**Not verified:** compilation (needs Zephyr SDK + west), USB endpoint behavior,
-display timing, and I2C on the real bus. These require the toolchain and the
-physical board.
+The first test on the hardware is enumeration (VID 0x1001, PID 0x8023, high speed), and then `Sample.exe`.
