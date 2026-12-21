@@ -10,8 +10,9 @@ from dataclasses import dataclass
 class Config:
     # --- DLL / connection ---
     # Folder containing ElectronBotSDK-LowLevel.dll + USBInterface.dll +
-    # opencv_world*.dll + libusb0.dll. Defaults to the bundled AHK SDK build.
-    dll_dir: str = r"..\..\legacy\3.Software\_Tools\AHK-ExpansionPack\ElectronBotSDK"
+    # opencv_world*.dll + libusb0.dll (all x64: use a 64-bit Python).
+    # Defaults to the bundled AHK SDK build; relative to this folder.
+    dll_dir: str = "../../legacy/3.Software/_Tools/AHK-ExpansionPack/ElectronBotSDK"
     dll_name: str = "ElectronBotSDK-LowLevel.dll"
 
     # --- camera ---
