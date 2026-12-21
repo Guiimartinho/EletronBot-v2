@@ -1,0 +1,66 @@
+# ElectronBot CI toolchain.
+#
+# One image runs every stage of run-all.sh: the Zephyr builds for the real
+# boards, the twister suites on native_sim with coverage, the Renode emulation
+# and the Python tests of the host software. Only what those stages use is
+# installed: the minimal Zephyr SDK with the ARM toolchain (not the 2 GB full
+# SDK) and the portable Renode.
+FROM debian:trixie
+
+ARG ZEPHYR_VERSION=v4.5.1
+ARG ZEPHYR_SDK_VERSION=1.0.1
+ARG RENODE_VERSION=1.17.1
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# Host tools for Zephyr (cmake, ninja, dtc, gperf), the host compiler with the
+# 32-bit multilib that native_sim builds with, and lcov for the C coverage.
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      git cmake ninja-build gperf ccache device-tree-compiler make file \
+      gcc g++ gcc-multilib g++-multilib xz-utils wget ca-certificates \
+      python3 python3-venv python3-dev libmagic1 lcov \
+ && rm -rf /var/lib/apt/lists/*
+
+# Python in its own environment: west, the Zephyr build and test requirements
+# of the pinned release, and the packages of the host software and its tests.
+RUN python3 -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-cache-dir -q --upgrade pip \
+ && /opt/venv/bin/pip install --no-cache-dir -q \
+      -r "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${ZEPHYR_VERSION}/scripts/requirements-base.txt" \
+      -r "https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${ZEPHYR_VERSION}/scripts/requirements-build-test.txt" \
+      tabulate natsort cbor psutil \
+      pytest-cov opencv-python-headless numpy pillow pyvirtualcam
+ENV PATH=/opt/venv/bin:$PATH
+
+# Zephyr SDK: the minimal bundle plus the arm-zephyr-eabi GNU toolchain only.
+RUN wget -q -O /tmp/sdk.tar.xz \
+      "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${ZEPHYR_SDK_VERSION}/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz" \
+ && tar -xf /tmp/sdk.tar.xz -C /opt && rm /tmp/sdk.tar.xz \
+ && cd "/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION}" && ./setup.sh -t arm-zephyr-eabi -c
+
+# Renode, portable build (it carries its own .NET runtime), and the Python
+# packages its Robot Framework test runner needs.
+RUN wget -q -O /tmp/renode.tar.gz \
+      "https://github.com/renode/renode/releases/download/v${RENODE_VERSION}/renode-${RENODE_VERSION}.linux-portable.tar.gz" \
+ && mkdir -p /opt/renode && tar -xzf /tmp/renode.tar.gz -C /opt/renode --strip-components=1 && rm /tmp/renode.tar.gz \
+ && pip install --no-cache-dir -q -r /opt/renode/tests/requirements.txt
+
+ENV PATH=/opt/renode:$PATH \
+    ZEPHYR_TOOLCHAIN_VARIANT=zephyr \
+    ZEPHYR_SDK_INSTALL_DIR=/opt/zephyr-sdk-${ZEPHYR_SDK_VERSION} \
+    ZEPHYR_VERSION=${ZEPHYR_VERSION} \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/work/home \
+    CCACHE_DIR=/work/ccache
+
+# The work and report volumes start out owned by the user the container runs
+# as (a new named volume takes the ownership of the image directory).
+RUN mkdir -p /work /reports && chown 1000:1000 /work /reports
+
+RUN cmake --version | head -1 && west --version && dtc --version \
+ && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
+ && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; print('python ok')"
+
+WORKDIR /repo

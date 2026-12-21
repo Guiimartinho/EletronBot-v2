@@ -1,0 +1,63 @@
+# CI: builds, tests, coverage and emulation
+
+Every check of this repository runs in one toolchain container, on any
+machine with Docker. A small web server in the container publishes the
+results as an HTML report.
+
+| Stage | What it does |
+|---|---|
+| `workspace` | Zephyr workspace in the `electronbot-work` volume, from `2.Firmware/electronbot-zephyr/west.yml` (Zephyr v4.5.1, CMSIS and the STM32 HAL only) |
+| `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model`, with line coverage |
+| `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos and a host on a virtual USB bus, with coverage of the firmware sources (lcov) |
+| `builds` | The firmware for the real boards (`electronbot_f405`, and the ServoDrive reference board), with memory use and the `.elf`, `.bin` and `.hex` files |
+| `renode` | The head firmware's ELF booted on Renode's STM32F4 model |
+| `report` | `index.html` from all of the above |
+
+## The toolchain image
+
+[`toolchain/Dockerfile`](toolchain/Dockerfile): Debian trixie with:
+- CMake, Ninja, `dtc`, `gcc-multilib` (for 32-bit `native_sim`) and `lcov`;
+- the minimal Zephyr SDK 1.0.1 with only the ARM toolchain (about 170 MB instead of the 2 GB full SDK);
+- Renode 1.17.1 (portable);
+- the Zephyr Python requirements, `pytest-cov`, OpenCV (headless), NumPy and Pillow.
+
+The image takes about 2.3 GB, and the Zephyr workspace about 2 GB in its volume.
+
+## On a Docker host
+
+```sh
+docker compose -f 6.Tests/ci/compose.yaml up -d --build
+docker compose -f 6.Tests/ci/compose.yaml exec ci bash /repo/6.Tests/ci/run-all.sh
+```
+
+The report is at `http://<host>:3030`. Set `ELECTRONBOT_CI_PORT` to use another port. Stages can be run on their own, for example `run-all.sh zephyr report`.
+
+Everything is named `electronbot-*`, so nothing touches other containers on the host:
+- the compose project, the container and the network;
+- the `electronbot-work` and `electronbot-reports` volumes.
+
+The repository is mounted read-only, and the container is limited to 6 CPUs and 8 GB of memory.
+
+To remove it all:
+
+```sh
+docker compose -f 6.Tests/ci/compose.yaml down -v && docker image rm electronbot-ci:1
+```
+
+## From a working copy, on a remote Docker host
+
+[`remote.sh`](remote.sh) copies the working tree to a host over SSH and drives the container there:
+
+```sh
+6.Tests/ci/remote.sh HOST DIR up        # first time: build the image, start the container
+6.Tests/ci/remote.sh HOST DIR run       # copy the working tree, run every stage
+6.Tests/ci/remote.sh HOST DIR run zephyr report
+6.Tests/ci/remote.sh HOST DIR down
+```
+
+`HOST` is an SSH destination and `DIR` the folder for this project on it. Only what the CI reads is copied:
+- this fork's folders;
+- the original firmware and SDK sources that the reference tests compare against;
+- the CAD export zip, if it is present locally.
+
+Settings that belong to one particular host, such as another port or dashboard labels, go in `DIR/local.override.yaml` on that host. `remote.sh` adds that file to the compose files when it exists.

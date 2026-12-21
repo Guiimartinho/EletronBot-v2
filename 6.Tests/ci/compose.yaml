@@ -1,0 +1,42 @@
+# ElectronBot CI: builds, tests, coverage and emulation of the firmware and
+# software in this repository, in one toolchain container.
+#
+# Everything is named electronbot-*: its own project, network and volumes, so
+# it touches no other container on the host. CPU and memory are capped so a
+# run does not take resources from the other services.
+#
+#   Start:    docker compose up -d --build
+#   Run all:  docker compose exec ci bash /repo/6.Tests/ci/run-all.sh
+#   Reports:  http://<host>:${ELECTRONBOT_CI_PORT:-3030}
+#   Remove:   docker compose down -v && docker image rm electronbot-ci:1
+name: electronbot
+
+services:
+  ci:
+    image: electronbot-ci:1
+    build: ./toolchain
+    container_name: electronbot-ci
+    user: "1000:1000"
+    volumes:
+      - ../..:/repo:ro          # the repository, read-only: builds go to /work
+      - work:/work              # west workspace, builds, ccache
+      - reports:/reports        # the published reports
+    # The container serves the reports; the stages run with `exec`.
+    command: ["python3", "-m", "http.server", "8080", "--directory", "/reports"]
+    ports:
+      - "${ELECTRONBOT_CI_PORT:-3030}:8080"
+    restart: unless-stopped
+    cpus: 6
+    mem_limit: 8g
+    networks:
+      - electronbot
+
+networks:
+  electronbot:
+    name: electronbot
+
+volumes:
+  work:
+    name: electronbot-work
+  reports:
+    name: electronbot-reports
