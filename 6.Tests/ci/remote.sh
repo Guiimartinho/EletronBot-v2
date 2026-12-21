@@ -34,8 +34,11 @@ sync() {
 	cd "$(git rev-parse --show-toplevel)"
 	{
 		git ls-files -z -c -o --exclude-standard -- "${paths[@]}"
-		for f in "${extras[@]}"; do [ -f "$f" ] && printf '%s\0' "$f"; done
-	} | tar --null -T - -czf - |
+		printf '%s\0' "${extras[@]}"
+	} | while IFS= read -r -d '' f; do
+		# Tracked files deleted in the working tree are left out.
+		[ -f "$f" ] && printf '%s\0' "$f"
+	done | tar --null -T - -czf - |
 		ssh "$host" "set -e; mkdir -p '$dir/repo' '$dir/.incoming'; rm -rf '$dir/.incoming/'*;
 			tar -xzf - -C '$dir/.incoming';
 			rsync -a --delete --checksum '$dir/.incoming/' '$dir/repo/'; rm -rf '$dir/.incoming'"
