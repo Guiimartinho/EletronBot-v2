@@ -23,7 +23,7 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 | `1.Hardware/` | Altium PCB projects (head board, ServoDrive, SensorBoard, BaseConnector); KiCad copies in `v2/hardware/kicad/` |
 | `2.Firmware/` | STM32 firmware (ElectronBot-fw on F405, ServoDrive-fw on F042) |
 | `3.Software/` | PC host stack: C++ SDK, Unity Studio, tools (driver, calibration) |
-| `4.CAD-Model/` | STEP models and emoji video assets |
+| `4.CAD-Model/` | STEP models and emoji video assets; print-ready STLs in `v2/cad/` |
 | `5.Docs/` | Datasheets, images, large build dependencies |
 | `6.Tests/` | `TestDisplayUSB` end-to-end bring-up kit |
 | `v2/` | **New v2 work (kept separate from the upstream tree)** |
@@ -42,6 +42,7 @@ numbered folders so upstream history stays intact and can still be merged.
 | 2 - Zephyr head firmware | [`v2/firmware/electronbot-zephyr/`](v2/firmware/electronbot-zephyr/) | code-complete, protocol tests pass |
 | 3 - RTOS servo firmware | [`v2/firmware/servodrive-zephyr/`](v2/firmware/servodrive-zephyr/) | reference fw, control tests pass |
 | Hardware in KiCad | [`v2/hardware/kicad/`](v2/hardware/kicad/) | 5 Altium boards converted, netlists verified |
+| 3D-print kit | [`v2/cad/`](v2/cad/) | 17 STL files, BOM with quantities |
 
 See [`v2/README.md`](v2/README.md) for the full overview and what is verified vs.
 pending hardware.
