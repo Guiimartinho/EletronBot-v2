@@ -20,7 +20,7 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 
 | Path | Contents |
 |---|---|
-| `1.Hardware/` | Altium PCB projects (head board, ServoDrive, SensorBoard, BaseConnector) |
+| `1.Hardware/` | Altium PCB projects (head board, ServoDrive, SensorBoard, BaseConnector); KiCad copies in `v2/hardware/kicad/` |
 | `2.Firmware/` | STM32 firmware (ElectronBot-fw on F405, ServoDrive-fw on F042) |
 | `3.Software/` | PC host stack: C++ SDK, Unity Studio, tools (driver, calibration) |
 | `4.CAD-Model/` | STEP models and emoji video assets |
@@ -41,6 +41,7 @@ numbered folders so upstream history stays intact and can still be merged.
 | 1 - Face-tracking webcam | [`v2/webcam-follow/`](v2/webcam-follow/) | Python app, tests pass |
 | 2 - Zephyr head firmware | [`v2/firmware/electronbot-zephyr/`](v2/firmware/electronbot-zephyr/) | code-complete, protocol tests pass |
 | 3 - RTOS servo firmware | [`v2/firmware/servodrive-zephyr/`](v2/firmware/servodrive-zephyr/) | reference fw, control tests pass |
+| Hardware in KiCad | [`v2/hardware/kicad/`](v2/hardware/kicad/) | 5 Altium boards converted, netlists verified |
 
 See [`v2/README.md`](v2/README.md) for the full overview and what is verified vs.
 pending hardware.
