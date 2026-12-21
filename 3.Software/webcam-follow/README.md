@@ -35,7 +35,7 @@ See [`6.Tests/bring-up/SETUP.md`](../../6.Tests/bring-up/SETUP.md) (Phase 0). In
 1. **Driver** bound via Zadig/BotDriver so the robot is a raw USB device.
 2. **OBS Studio** installed (provides the "OBS Virtual Camera" backend).
 3. **Servos calibrated** with `ServoToolKit`.
-4. **Python** matching the DLL bitness (the bundled SDK DLLs are likely 32-bit).
+4. **Python, 64-bit**: the SDK DLLs are x64.
 
 Run the Phase-0 diagnostic first: `python ../../6.Tests/bring-up/check_robot.py`.
 

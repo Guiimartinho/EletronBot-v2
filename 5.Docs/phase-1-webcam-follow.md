@@ -24,7 +24,7 @@ pip install opencv-python numpy pyvirtualcam
   `ElectronBotSDK-LowLevel.dll`, `USBInterface.dll`, `opencv_world455.dll`, `libusb0.dll`.
 - **Prerequisite (Phase 0):** driver via Zadig/BotDriver + calibrated servos (ServoToolKit).
 
-> ⚠️ Are the robot DLLs **x86 (32-bit)**? Verify the architecture and use a **Python of the same bitness** so `ctypes` matches. (Check with `dumpbin /headers` or by attempting `LoadLibrary`.)
+> The robot DLLs are **x64** (their PE headers say so), so `ctypes` needs a **64-bit Python**.
 
 ---
 
@@ -235,7 +235,7 @@ finally:
 
 ## 11. Phase-specific risks
 
-- **DLL bitness × Python** (likely x86) — use a Python of the same architecture.
+- **DLL bitness × Python** — the DLLs are x64: use a 64-bit Python.
 - **C1**: each `sync()` sends a full frame; keep the rate at ~20–30 Hz and the eyes static.
 - **C4**: 180° rotation already handled in `read_upright`; also verify the vcam output.
 - **`sign`** undefined until the 1st calibration.

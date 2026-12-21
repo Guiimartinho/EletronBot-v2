@@ -14,8 +14,8 @@ display works, and the servos are calibrated.
 - [ ] An ST-Link V2 / V2-1 (for flashing firmware over SWD), if building firmware.
 - [ ] [OBS Studio](https://obsproject.com/) installed (needed later, for the
       virtual-camera output in Phase 1).
-- [ ] Python 3.x installed. **Bitness must match the SDK DLLs** (the bundled SDK
-      DLLs are likely 32-bit; if `ctypes` fails to load them, use a 32-bit Python).
+- [ ] Python 3.x, **64-bit**: the SDK DLLs are x64, so a 32-bit Python cannot
+      load them.
 
 ## 1. Install the USB driver
 
