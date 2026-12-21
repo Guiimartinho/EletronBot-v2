@@ -8,6 +8,8 @@
 # Python
 __pycache__/
 *.pyc
+.coverage
+htmlcov/
 .venv/
 venv/
 
