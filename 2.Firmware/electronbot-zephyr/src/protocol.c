@@ -12,7 +12,7 @@
 #include <string.h>
 #include "protocol.h"
 
-static float load_le_float(const uint8_t *p)
+float eb_get_le_float(const uint8_t *p)
 {
 	uint32_t v = (uint32_t)p[0] |
 		     ((uint32_t)p[1] << 8) |
@@ -24,7 +24,7 @@ static float load_le_float(const uint8_t *p)
 	return f;
 }
 
-static void store_le_float(uint8_t *p, float f)
+void eb_put_le_float(uint8_t *p, float f)
 {
 	uint32_t v;
 
@@ -39,7 +39,7 @@ void eb_extra_decode(const uint8_t *buf32, struct eb_extra_data *out)
 {
 	out->enable = buf32[EB_EXTRA_ENABLE_OFF];
 	for (int j = 0; j < EB_JOINT_COUNT; j++) {
-		out->joints[j] = load_le_float(buf32 + EB_EXTRA_JOINTS_OFF + j * 4);
+		out->joints[j] = eb_get_le_float(buf32 + EB_EXTRA_JOINTS_OFF + j * 4);
 	}
 }
 
@@ -48,6 +48,6 @@ void eb_extra_encode(const struct eb_extra_data *in, uint8_t *buf32)
 	memset(buf32, 0, EB_EXTRA_BYTES);
 	buf32[EB_EXTRA_ENABLE_OFF] = in->enable;
 	for (int j = 0; j < EB_JOINT_COUNT; j++) {
-		store_le_float(buf32 + EB_EXTRA_JOINTS_OFF + j * 4, in->joints[j]);
+		eb_put_le_float(buf32 + EB_EXTRA_JOINTS_OFF + j * 4, in->joints[j]);
 	}
 }
