@@ -1,0 +1,4 @@
+# Binary STL: never convert line endings or try to diff/merge them
+*.stl binary
+# The manifest is compared byte for byte with a rebuild
+*.csv text eol=lf
