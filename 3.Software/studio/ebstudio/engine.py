@@ -21,7 +21,7 @@ from PIL import Image, ImageOps, ImageSequence
 
 from . import joints
 from .cards import Card, card
-from .faces import LOOKS, SIZE, Face
+from .faces import LOOKS, SIZE, Face, color_of
 from .link import LinkError, open_link
 from .moves import Move, from_recording
 
@@ -320,10 +320,9 @@ class Engine:
 
     def set_color(self, color: str | None) -> None:
         """The eyes' colour, "#rrggbb"; None for white."""
-        if color is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
-            raise ValueError(f"not a colour such as #ffaa00: {color!r}")
+        numbers = color_of(color)
         with self.lock:
-            self.face.color = None if color is None else tuple(float(int(color[i:i + 2], 16)) for i in (1, 3, 5))
+            self.face.color = numbers
 
     def speak(self, level: float) -> None:
         """How loud the robot is speaking now, 0 to 1: the eyes follow the voice."""

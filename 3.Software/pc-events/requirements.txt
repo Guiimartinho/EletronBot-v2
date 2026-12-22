@@ -6,6 +6,6 @@ soundcard
 winrt-Windows.UI.Notifications.Management~=3.2.1; sys_platform == "win32"
 winrt-Windows.UI.Notifications~=3.2.1; sys_platform == "win32"
 winrt-Windows.ApplicationModel~=3.2.1; sys_platform == "win32"
-# Only for --calendar:
-# icalendar
-# recurring-ical-events
+# The meetings of a calendar
+icalendar
+recurring-ical-events

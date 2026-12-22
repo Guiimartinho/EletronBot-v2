@@ -365,7 +365,11 @@ def test_a_source_that_is_missing_or_breaks(monkeypatch, capsys):
     monkeypatch.setattr(sources, "Battery", none)
     args = program.parse(["--sources", "battery,clock"])
     watched = program.make(args.sources, args)
-    assert [type(s).__name__ for s in watched] == ["Clock"] and "no battery here" in capsys.readouterr().out
+    assert list(watched) == ["clock"] and "no battery here" in capsys.readouterr().out
+    monkeypatch.setenv("EB_CALENDAR", "nowhere/work.ics")               # as the Studio's page gives it
+    args = program.parse(["--sources", "clock"])
+    assert args.calendar == "nowhere/work.ics" and list(program.make(args.sources, args)) == ["clock"]
+    assert "calendar: " in capsys.readouterr().out
 
     class Broken:
         every, asked = 0.0, 0

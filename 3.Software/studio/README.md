@@ -10,7 +10,7 @@ and Linux, and does for this version what Electron Studio, on Unity, does for th
 
 ```bash
 cd 3.Software/studio
-pip install -r requirements.txt     # Python 3.10 or later: aiohttp, numpy, pillow
+pip install -r requirements.txt     # Python 3.10 or later: aiohttp, numpy, pillow, segno
 python studio.py
 ```
 
@@ -25,8 +25,9 @@ internet. The robot is the one on USB if there is one, or else an emulated one:
 |---|---|
 | `--robot usb`, `usb:VVVV:PPPP`, `loopback` | This robot only. `loopback` is the emulated one |
 | `--sdk PATH` | The [host SDK](../electronbot-sdk/README.md#build)'s library. A robot on USB needs it; the emulated robot also works without it |
-| `--lan` | Lets other devices on the network in, such as a phone, with the key it prints |
-| `--moves FOLDER` | Where your moves are saved (`my-moves/`, here) |
+| `--lan` | Lets other devices in [from the start](#from-the-phone), not only when the page is told to |
+| `--key KEY` | The key for those devices. Without it, there is a new one each time |
+| `--moves FOLDER` | Where your moves are saved, and what you write for the modes, such as a password (`my-moves/`, here) |
 | `--port N`, `--no-browser` | Another port; do not open the page |
 
 A robot on USB starts with its motors off, because nobody knows how its joints were left.
@@ -45,10 +46,22 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
 - **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
   move its arms by hand: the Studio records what the joints measure.
 - **Modes** turn on programs that make the robot do more, each in its own folder:
-  [*Imitate you*](../mimic/), the [*Voice assistant*](../voice-assistant/) and [*React to the computer*](../pc-events/). They use
-  the API below, like any other program.
+  [*Imitate you*](../mimic/), the [*Voice assistant*](../voice-assistant/), [*React to the computer*](../pc-events/) and
+  [*Home Assistant*](../home-assistant/). They use the API below, like any other program.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
+
+### From the phone
+
+*Phone*, at the top of the page, lets other devices in and shows a QR code. Point the phone's camera
+at it, on the same Wi-Fi network: the same page opens there, and a finger moves the robot.
+
+- The code has the Studio's address and a key: whoever has them moves the robot. Turning it off
+  puts everyone out, and the next code has another key.
+- Other devices do all that this page does, except turning the modes on, because some use the
+  camera or the microphone, and letting others in.
+- Windows may ask whether Python can use the network: allow it on private networks.
+- The connection is not encrypted. Use it on a network that you trust.
 
 ## What keeps the robot safe
 
@@ -80,7 +93,8 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 | `pause`, `seek` | `{"on": true}`, `{"t": 1.2}` | Of the move being played |
 | `record` | `{"on": true}`, then `{"on": false, "title": "Mine"}` | The second one answers with the move |
 | `motors` | `{"on": true}` | |
-| `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off |
+| `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off. Only from this computer |
+| `door` | `{"on": true}` | Let other devices in, or not. Only from this computer; the address is in the state, in `door` |
 | `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
 | `card` | `{"text": "14:30", "title": "Meeting", "icon": "calendar", "color": "#5fd7ff", "seconds": 5}` | A few words on the display. Icons: `battery`, `bell`, `calendar`, `check`, `chip`, `clock`, `cross`, `home`, `light`, `message`, `music`, `warm`, `warning` |
 | `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it, or a card, away |
@@ -103,9 +117,9 @@ curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
   Client().call("play", name="wave")
   ```
 
-**Who may use it.** Programs and browsers on this computer. Another device needs `--lan` and
-the key, in the address (`?key=...`) or as `Authorization: Bearer KEY`. Web sites open in the
-same browser are refused.
+**Who may use it.** Programs and browsers on this computer. Another device needs to be
+[let in](#from-the-phone), and the key, in the address (`?key=...`) or as `Authorization: Bearer KEY`.
+Web sites open in the same browser are refused.
 
 ## Moves
 
@@ -131,8 +145,9 @@ where it was.
 | `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
 | `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |
 | `ebstudio/server.py` | The page and the API |
+| `ebstudio/door.py` | Lets other devices in |
 | `ebstudio/client.py` | The API for Python programs |
-| `ebstudio/apps.py` | Starts and stops the modes |
+| `ebstudio/apps.py` | Starts and stops the modes, and keeps what you write for them |
 | `ebstudio/web/` | The page: plain JavaScript, no build step. `vendor/` has [three.js](https://threejs.org) (MIT) |
 | `tools/build_model.py` | Makes the 3D model from the CAD export and the boards' pictures |
 | `tools/build_three.py` | Bundles three.js, pinned and checked |

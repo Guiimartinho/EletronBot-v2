@@ -110,8 +110,11 @@ def leash() -> threading.Event:
     ended = threading.Event()
 
     def watch():
+        # Straight from the pipe: a thread inside the buffer's lock crashes Python when a
+        # program ends by itself.
+        pipe = sys.stdin.buffer.raw
         try:
-            while sys.stdin.buffer.read(1024):
+            while pipe.read(1024):
                 pass
         except (OSError, ValueError):
             pass

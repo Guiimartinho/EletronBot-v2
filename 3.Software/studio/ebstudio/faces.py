@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from dataclasses import astuple, dataclass, replace
 
 import numpy as np
@@ -175,6 +176,15 @@ class Canvas:
 # -------------------------------------------------------------------- face
 
 
+def color_of(text: str | None) -> tuple[float, float, float] | None:
+    """The numbers of "#rrggbb"; None, which is each expression's own colour, stays None."""
+    if text is None:
+        return None
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(text)):
+        raise ValueError(f"not a colour such as #ffaa00: {text!r}")
+    return tuple(float(int(text[i:i + 2], 16)) for i in (1, 3, 5))
+
+
 def _mix(a: Eye, b: Eye, u: float) -> Eye:
     return Eye(*(p + (q - p) * u for p, q in zip(astuple(a), astuple(b))))
 
@@ -202,9 +212,10 @@ class Face:
         self.last = None
 
     @classmethod
-    def portrait(cls, name: str) -> np.ndarray:
+    def portrait(cls, name: str, color: str | None = None) -> np.ndarray:
         """An expression as a still image, some moments after it came."""
         face = cls(seed=0)
+        face.color = color_of(color)
         face.next_blink = 100.0
         face.show(name, 0.0)
         return face.render(1.65)

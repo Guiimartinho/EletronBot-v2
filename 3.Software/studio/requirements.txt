@@ -2,3 +2,4 @@
 aiohttp>=3.10
 numpy
 pillow>=10
+segno

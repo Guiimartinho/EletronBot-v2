@@ -6,8 +6,6 @@ import argparse
 import asyncio
 import logging
 import os
-import secrets
-import socket
 import sys
 import webbrowser
 from pathlib import Path
@@ -15,6 +13,8 @@ from pathlib import Path
 from aiohttp import web
 
 from . import __version__
+from .apps import Apps
+from .door import Door, listen
 from .engine import WHERE, Engine
 from .moves import Library
 from .server import Studio
@@ -30,45 +30,16 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
                              "loopback (emulated)")
     parser.add_argument("--port", type=int, default=PORT, help=f"default {PORT}, or the next free one")
     parser.add_argument("--lan", action="store_true",
-                        help="let other devices on the network in, with the key it prints")
-    parser.add_argument("--key", default=os.environ.get("EBSTUDIO_KEY"), help="with --lan: this key, not a new one")
-    parser.add_argument("--moves", type=Path, default=OWN, metavar="FOLDER", help="where your moves are saved")
+                        help="let other devices on the network in from the start, with the key it prints (the page can, too)")
+    parser.add_argument("--key", default=os.environ.get("EBSTUDIO_KEY"), help="the key for other devices: this one, not a new one")
+    parser.add_argument("--moves", type=Path, default=OWN, metavar="FOLDER", help="where your moves are saved, and what you write for the modes")
     parser.add_argument("--sdk", default=None, metavar="PATH", help="the host SDK's library, or its folder")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
     parser.add_argument("--version", action="version", version=f"ElectronBot Studio {__version__}")
     args = parser.parse_args(argv)
     if args.robot is not None and not WHERE.fullmatch(args.robot):
         parser.error(f"--robot: no such robot: {args.robot}")
-    if args.key and not args.lan:
-        args.key = None
     return args
-
-
-def listen(host: str, port: int, tries: int = 10) -> socket.socket:
-    """A listening socket at `port`, or at one of the next ones if it is taken."""
-    for p in range(port, port + tries) if port else (0,):
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        # On Windows SO_REUSEADDR would share the port with whoever has it.
-        s.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
-        try:
-            s.bind((host, p))
-        except OSError:
-            s.close()
-            continue
-        s.listen(64)
-        s.setblocking(False)
-        return s
-    raise SystemExit(f"no free port from {port} to {port + tries - 1}: choose another with --port")
-
-
-def lan_address() -> str:
-    """This computer's address on the network (nothing is sent to find it)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("192.0.2.1", 9))
-            return s.getsockname()[0]
-        except OSError:
-            return "127.0.0.1"
 
 
 def quietly(loop: asyncio.AbstractEventLoop, context: dict) -> None:
@@ -80,12 +51,15 @@ def quietly(loop: asyncio.AbstractEventLoop, context: dict) -> None:
 
 async def serve(args: argparse.Namespace, ready=None) -> None:
     asyncio.get_running_loop().set_exception_handler(quietly)
-    key = (args.key or secrets.token_urlsafe(9)) if args.lan else None
     engine = Engine(args.robot, args.sdk)
-    studio = Studio(engine, Library(args.moves), key)
-    sock = listen("0.0.0.0" if args.lan else "127.0.0.1", args.port)
+    try:
+        sock = listen("127.0.0.1", args.port)
+    except OSError as e:
+        raise SystemExit(f"{e}: choose another with --port") from None
     port = sock.getsockname()[1]
-    runner = web.AppRunner(studio.app(), access_log=None)
+    door = Door(port, args.key)
+    studio = Studio(engine, Library(args.moves), door, Apps(settings=args.moves / "modes.conf"))
+    door.runner = runner = web.AppRunner(studio.app(), access_log=None)
     await runner.setup()
     await web.SockSite(runner, sock).start()
     engine.start()
@@ -93,7 +67,11 @@ async def serve(args: argparse.Namespace, ready=None) -> None:
     studio.apps.url = url
     print(f"ElectronBot Studio {__version__}: {url}")
     if args.lan:
-        print(f"From another device on this network: http://{lan_address()}:{port}/?key={key}")
+        try:
+            await door.open()
+            print(f"From another device on this network: {door.url}")
+        except ValueError as e:
+            print(f"No other device can come in: {e}")
     print("Ctrl+C stops it.", flush=True)
     if not args.no_browser:
         webbrowser.open(url)
