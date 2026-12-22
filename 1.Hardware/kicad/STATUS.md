@@ -15,6 +15,8 @@ board by board. The checks ran on the committed files with `kicad-cli` and KiCad
 | DRC unconnected items | 0 | 0 | 0 | 0 | 0 |
 | DRC schematic parity | 2 | 4 | 14 | 0 | 4 |
 | ERC library / footprint-link issues | 0 | 0 | 0 | 0 | 0 |
+| Parts with a 3D model | 4 of 4 | 49 of 49 | 30 of 30 | 10 of 13 (the others are test points) | 12 of 12 |
+| Exported in 3D by `tools/export_3d.py` (images, STEP, GLB) | yes | yes | yes | yes | yes |
 
 - **Schematic nets.** The KiCad netlist (`kicad-cli sch export netlist`) was compared
   pin by pin with a netlist extracted straight from the Altium `.SchDoc` files by a

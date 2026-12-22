@@ -15,6 +15,35 @@ copies make the boards viewable and editable with free tools.
 
 All boards are two copper layers.
 
+## In 3D
+
+The boards, routed and with every part mounted:
+
+| Board | Top | Bottom |
+|---|---|---|
+| ElectronBot | <img src="renders/ElectronBot-3d-top.webp" width="360" alt="ElectronBot from the top"> | <img src="renders/ElectronBot-3d-bottom.webp" width="360" alt="ElectronBot from the bottom"> |
+| SensorBoard | <img src="renders/SensorBoard-3d-top.webp" width="360" alt="SensorBoard from the top"> | <img src="renders/SensorBoard-3d-bottom.webp" width="360" alt="SensorBoard from the bottom"> |
+| ServoDrive | <img src="renders/ServoDrive-3d-top.webp" width="360" alt="ServoDrive from the top"> | <img src="renders/ServoDrive-3d-bottom.webp" width="360" alt="ServoDrive from the bottom"> |
+| ServoDrive-DK | <img src="renders/ServoDrive-DK-3d-top.webp" width="360" alt="ServoDrive-DK from the top"> | <img src="renders/ServoDrive-DK-3d-bottom.webp" width="360" alt="ServoDrive-DK from the bottom"> |
+| BaseConnector | <img src="renders/BaseConnector-3d-top.webp" width="360" alt="BaseConnector from the top"> | <img src="renders/BaseConnector-3d-bottom.webp" width="360" alt="BaseConnector from the bottom"> |
+
+[`renders/`](renders/) also has the straight views of each face.
+
+[`tools/export_3d.py`](tools/export_3d.py) makes these images, and each board as
+STEP (for a CAD program) and GLB (for Windows 3D Viewer or a browser), with its
+parts, tracks, pads, zones, solder mask and silkscreen. The STEP and GLB files go
+to `3d/`, which Git ignores: they add up to about 90 MB.
+
+```bash
+pip install pillow
+python 1.Hardware/kicad/tools/export_3d.py                              # all, 5 minutes
+python 1.Hardware/kicad/tools/export_3d.py --only 3d ElectronBot
+```
+
+It needs KiCad 10 only: the parts' 3D models are inside the board files. It is
+written for Windows, Linux and macOS (run on Windows 10 so far). It finds `kicad-cli` in `PATH` or in the usual install
+folder; for any other place, set `KICAD_CLI` or give `--kicad-cli`.
+
 ## Opening a project
 
 Open `<folder>/<Board>.kicad_pro` in **KiCad 10.0 or newer**. Nothing has to be
