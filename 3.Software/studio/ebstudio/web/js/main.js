@@ -1,0 +1,528 @@
+// The Studio's page: what the controls do, and what they show of the robot's state.
+
+import { Api } from './api.js';
+import { choose, faceName, language, moveName, t } from './i18n.js';
+import { Draft, poseAt } from './moves.js';
+import { RobotView } from './scene.js';
+import { Timeline } from './timeline.js';
+
+const $ = (id) => document.getElementById(id);
+const api = new Api();
+const draft = new Draft();
+const faceUrl = (name) => `/api/expressions/${name}.png`;
+const COLORS = [null, '#5fd7ff', '#7dffa8', '#ffd35c', '#ff8a5c', '#c9a2ff'];
+const JOINTS = [
+  ['head', [['head', 'tilt']]],
+  ['body', [['body', 'turn']]],
+  ['left_arm', [['left_pitch', 'raise'], ['left_roll', 'open']]],
+  ['right_arm', [['right_pitch', 'raise'], ['right_roll', 'open']]],
+];
+const LANES = { head: 'head', left_roll: 'left_arm', left_pitch: 'left_arm', right_roll: 'right_arm',
+  right_pitch: 'right_arm', body: 'body' };
+
+let info = null;            // the joints, the expressions and the moves
+let state = null;           // the robot, thirty times a second
+let timeline = null;
+let selected = null;        // the key being edited
+let held = null;            // the slider under the user's finger
+const sliders = {};
+
+const view = new RobotView($('view'), {
+  onDrag(part, values, phase) {
+    if (phase === 'end') held = null;
+    else if (state?.motors) send(values);
+  },
+  onLook: throttle(70, (x, y) => api.tell('face', { look: [x, y] })),
+  onHover: (part) => { $('hint').textContent = t(part ? `hint_${part}` : 'hint'); },
+});
+view.load('/web/model/electronbot.glb').then(() => document.body.classList.add('ready'));
+
+// ---------------------------------------------------------------- helpers
+
+function throttle(ms, run) {
+  let last = 0;
+  return (...args) => {
+    const now = performance.now();
+    if (now - last < ms) return;
+    last = now;
+    run(...args);
+  };
+}
+
+let toastTimer = 0;
+/** A line at the bottom for a few seconds, maybe with a way back. */
+function toast(text, undo = null) {
+  const box = $('toast');
+  box.querySelector('span').textContent = text;
+  const button = box.querySelector('button');
+  button.hidden = !undo;
+  button.onclick = () => {
+    box.hidden = true;
+    undo();
+  };
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, undo ? 9000 : 4000);
+}
+
+const attempt = (promise) => promise.catch((error) => toast(error.message === 'offline' ? t('offline') : error.message));
+const clamp = (joint, angle) => Math.min(info.joints[joint].max, Math.max(info.joints[joint].min, angle));
+
+// ----------------------------------------------------------------- joints
+
+let waiting = null;
+/** Move joints, at most once per picture on the screen, and put them in the pose being edited. */
+function send(values) {
+  const all = {};
+  for (const [joint, angle] of Object.entries(values)) {
+    all[joint] = clamp(joint, angle);
+    if ($('both').checked && /^(left|right)_/.test(joint)) {
+      all[joint.replace(/^\w+?_/, joint.startsWith('left') ? 'right_' : 'left_')] = all[joint];
+    }
+  }
+  if (selected) {
+    draft.pose(selected, all);
+    timeline.draw();
+    showEditor();
+  }
+  if (!waiting) {
+    requestAnimationFrame(() => {
+      api.tell('joints', waiting);
+      waiting = null;
+    });
+  }
+  waiting = { ...waiting, ...all };
+}
+
+function buildJoints() {
+  const box = $('joints');
+  box.replaceChildren();
+  for (const [title, list] of JOINTS) {
+    const group = document.createElement('fieldset');
+    group.className = 'group';
+    const legend = document.createElement('legend');
+    legend.textContent = t(title);
+    group.append(legend);
+    for (const [joint, what] of list) {
+      const { min, max } = info.joints[joint];
+      const row = document.createElement('label');
+      row.className = 'joint';
+      row.innerHTML = '<span></span><span class="slide"><b></b><i></i><input type="range" step="0.5"></span><output></output>';
+      row.firstChild.textContent = t(what);
+      const slide = row.querySelector('.slide');
+      const input = row.querySelector('input');
+      input.min = min;
+      input.max = max;
+      input.setAttribute('aria-label', `${t(title)}: ${t(what)}`);
+      slide.style.setProperty('--zero', -min / (max - min));
+      input.addEventListener('input', () => {
+        held = joint;
+        send({ [joint]: Number(input.value) });
+      });
+      input.addEventListener('change', () => { held = null; });
+      input.addEventListener('dblclick', () => send({ [joint]: 0 }));
+      sliders[joint] = { input, slide, output: row.querySelector('output'), min, max };
+      group.append(row);
+    }
+    box.append(group);
+  }
+}
+
+function showJoints() {
+  const { motors, target, joints } = state;
+  for (const [joint, s] of Object.entries(sliders)) {
+    const wanted = motors ? target[joint] : joints[joint];
+    if (held !== joint && Number(s.input.value) !== wanted) s.input.value = wanted;
+    s.input.disabled = !motors;
+    const at = ((joints[joint] - s.min) / (s.max - s.min)).toFixed(4);
+    if (s.at !== at) s.slide.style.setProperty('--at', s.at = at);
+    const text = `${Math.round(joints[joint])}°`.replace('-', '−');
+    if (s.output.textContent !== text) s.output.textContent = text;
+  }
+}
+
+// ------------------------------------------------------------------ faces
+
+function buildFaces() {
+  $('faces').replaceChildren(...info.expressions.map((name) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.face = name;
+    const image = document.createElement('img');
+    image.src = faceUrl(name);
+    image.alt = '';
+    const label = document.createElement('span');
+    label.textContent = faceName(name);
+    button.append(image, label);
+    button.addEventListener('click', () => {
+      api.tell('face', { expression: name });
+      if (!selected) return;
+      selected.face = name;
+      draft.dirty = true;
+      timeline.draw();
+      showEditor();
+    });
+    return button;
+  }));
+  const custom = document.createElement('input');
+  custom.type = 'color';
+  custom.value = '#ffffff';
+  custom.title = t('custom_color');
+  custom.setAttribute('aria-label', custom.title);
+  custom.addEventListener('input', () => api.tell('face', { color: custom.value }));
+  $('colors').replaceChildren(...COLORS.map((color) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.color = color ?? '';
+    button.style.setProperty('--c', color ?? '#ffffff');
+    button.setAttribute('aria-label', color ?? t('white'));
+    button.addEventListener('click', () => api.tell('face', { color }));
+    return button;
+  }), custom);
+}
+
+async function showPicture(file) {
+  await attempt(api.http('POST', 'picture', file));
+}
+
+// ------------------------------------------------------------------ moves
+
+function buildMoves() {
+  const button = (move) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.move = move.name;
+    b.classList.toggle('own', move.own);
+    b.textContent = moveName(move);
+    b.addEventListener('click', () => attempt(openMove(move)));
+    return b;
+  };
+  // The user's own first.
+  $('moves').replaceChildren(...[...info.moves].sort((a, b) => b.own - a.own).map(button));
+  delete shown.move;
+  showEditor();
+}
+
+/** Put a move in the editor, keeping a way back to the one that was there. */
+function edit(move) {
+  const before = draft.dirty && draft.keys.length ? { ...draft.json(), name: draft.name } : null;
+  draft.load(move);
+  selected = null;
+  timeline.show(draft);
+  timeline.playhead(0);
+  showEditor();
+  if (before) {
+    toast(t('replaced'), () => {
+      draft.load(before);
+      draft.dirty = true;
+      timeline.show(draft);
+      showEditor();
+    });
+  }
+}
+
+async function openMove({ name, title, own }) {
+  const move = await api.http('GET', `moves/${name}`);
+  move.title = moveName({ name, title, own });
+  edit(move);
+  await play();
+}
+
+async function play() {
+  selected = null;
+  timeline.show(draft);
+  const move = draft.json();
+  await api.ask('play', { move: { ...move, name: draft.name || move.name, title: draft.title || t('untitled') }, loop: draft.loop });
+}
+
+function addPose() {
+  if (!state) return;
+  const inside = !selected && timeline.t > 0.02 && timeline.t < draft.duration - 0.02;
+  const at = inside ? timeline.t : draft.next();
+  const last = draft.faces().filter(([time]) => time <= at).pop()?.[1];
+  const key = draft.put(at, state.motors ? state.target : state.joints, state.expression !== last ? state.expression : null);
+  selected = null;
+  timeline.show(draft);
+  timeline.playhead(key.t);
+  showEditor();
+}
+
+function removePose() {
+  if (!selected) return;
+  const key = selected;
+  selected = null;
+  const kept = structuredClone(draft.keys);
+  draft.remove(key);
+  timeline.show(draft);
+  showEditor();
+  toast(t('delete_pose'), () => {
+    draft.keys = kept;
+    timeline.show(draft);
+    showEditor();
+  });
+}
+
+/** The robot as the move has it at time t. */
+function pose(time) {
+  if (!draft.keys.length || !state?.motors) return;
+  api.tell('joints', poseAt(draft.keys, time, state.target));
+  const face = draft.faces().filter(([at]) => at <= time + 1e-6).pop();
+  if (face && face[1] !== state.expression) api.tell('face', { expression: face[1] });
+}
+
+async function save() {
+  if (!draft.title.trim()) draft.title = t('untitled');
+  const move = await api.http('PUT', `moves/${draft.json().name}`, draft.json());
+  draft.name = move.name;
+  draft.dirty = false;
+  showEditor();
+  toast(t('saved', { name: move.title }));
+}
+
+async function deleteMove() {
+  const move = await api.http('GET', `moves/${draft.name}`);
+  await api.http('DELETE', `moves/${draft.name}`);
+  draft.dirty = false;
+  edit(null);
+  toast(t('deleted', { name: move.title }), () => attempt(api.http('PUT', `moves/${move.name}`, move)));
+}
+
+function exportMove() {
+  const link = document.createElement('a');
+  const move = draft.json();
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(move, null, 1)], { type: 'application/json' }));
+  link.download = `${move.name}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function record() {
+  if (state?.recording == null) {
+    await api.ask('record', { on: true });
+    return;
+  }
+  const clock = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const move = await api.ask('record', { on: false, title: `${t('recorded')} ${clock}` });
+  edit(move);
+  draft.dirty = true;
+  showEditor();
+}
+
+function showEditor() {
+  if (!info) return;
+  const some = draft.keys.length > 0;
+  const own = info.moves.some((m) => m.own && m.name === draft.name);
+  if (document.activeElement !== $('title')) $('title').value = draft.title;
+  $('loop').checked = draft.loop;
+  $('empty').hidden = some;
+  $('play').disabled = !some || !state?.motors;
+  $('save').disabled = !some || !draft.dirty;
+  $('export').disabled = !some;
+  $('remove').hidden = !selected;
+  $('delete').hidden = !own;
+  $('new').hidden = !some;
+  const seconds = selected ? selected.t.toFixed(2).replace('.', language() === 'pt' ? ',' : '.') : '';
+  $('status').textContent = selected ? t('editing', { t: seconds }) : '';
+}
+
+// ------------------------------------------------------------- everything
+
+const shown = {};
+/** Whether `value` changed since the last time, to touch the page only then. */
+function changed(what, value) {
+  if (shown[what] === value) return false;
+  shown[what] = value;
+  return true;
+}
+
+function showState() {
+  const { robot, motors, move, recording } = state;
+  view.setPose(state.joints);
+  showJoints();
+  if (changed('motors', motors)) {
+    $('motors').checked = motors;
+    $('limp').hidden = motors;
+    showEditor();
+  }
+  if (changed('face', state.expression)) {
+    for (const b of $('faces').children) b.setAttribute('aria-pressed', String(b.dataset.face === state.expression));
+  }
+  if (changed('color', state.color)) {
+    for (const b of $('colors').children) b.setAttribute('aria-pressed', String((b.dataset.color ?? '-') === (state.color ?? '')));
+  }
+  if (changed('picture', state.picture)) $('picture-off').hidden = !state.picture;
+  if (changed('move', move?.name)) {
+    for (const b of document.querySelectorAll('.moves button')) b.setAttribute('aria-pressed', String(b.dataset.move === move?.name));
+    $('play').lastElementChild.textContent = t(move ? 'stop' : 'play');
+    $('play').querySelector('path').setAttribute('d', move ? 'M3 3h10v10H3z' : 'M4 2.5v11l9-5.5z');
+  }
+  // Another page, or another program, may be playing something else.
+  if (move && move.name === (draft.name || draft.json().name)) timeline.playhead(move.t);
+  if (changed('recording', recording == null ? null : Math.floor(recording * 10))) {
+    $('record').classList.toggle('on', recording != null);
+    $('record').lastElementChild.textContent = recording == null ? t('record') : `${t('recording')} (${recording.toFixed(1)} s)`;
+  }
+  const label = robot.connected ? t(robot.emulated ? 'emulated' : 'usb') : t('no_robot');
+  if (changed('robot', `${label}|${robot.error}|${robot.detail}`)) {
+    $('link').className = `chip ${robot.connected ? 'on' : 'bad'}`;
+    $('link-text').textContent = label;
+  }
+  if ($('link-menu').matches(':popover-open')) {
+    $('link-detail').textContent = robot.connected ? `${robot.detail}, ${t('fps', { n: state.fps })}` : robot.error;
+  }
+}
+
+/** Build what depends on the language and on the robot's joints, faces and moves. */
+function build() {
+  buildJoints();
+  buildFaces();
+  buildMoves();
+  $('lanes').replaceChildren(...Object.keys(info.joints).map((joint) => {
+    const what = JOINTS.flatMap(([, list]) => list).find(([name]) => name === joint)[1];
+    const label = document.createElement('span');
+    label.textContent = `${t(LANES[joint])}: ${t(what)}`;
+    return label;
+  }));
+  $('hint').textContent = t('hint');
+  for (const key of Object.keys(shown)) delete shown[key];
+  if (state) showState();
+}
+
+api.addEventListener('info', ({ detail }) => {
+  info = detail;
+  timeline ??= new Timeline($('area'), info.joints, faceUrl, {
+    seek: (time) => {
+      selected = null;
+      timeline.playhead(time);
+      pose(time);
+      showEditor();
+    },
+    select: (key) => {
+      selected = key;
+      timeline.playhead(key.t);
+      pose(key.t);
+      showEditor();
+    },
+    change: () => {
+      if (selected) timeline.playhead(selected.t);
+      showEditor();
+    },
+    end: () => {},
+  });
+  timeline.show(draft, selected);
+  build();
+});
+api.addEventListener('state', ({ detail }) => {
+  state = detail;
+  if (info) showState();
+});
+api.addEventListener('moves', ({ detail }) => {
+  info.moves = detail.moves;
+  buildMoves();
+});
+api.addEventListener('failed', ({ detail }) => toast(detail));
+api.addEventListener('online', ({ detail }) => {
+  if (detail) return;
+  $('link').className = 'chip bad';
+  $('link-text').textContent = t('offline');
+  delete shown.robot;
+});
+let displays = 0;
+api.addEventListener('display', async ({ detail }) => {
+  const mine = ++displays;
+  const image = await createImageBitmap(detail);
+  if (mine === displays) {                    // a newer one may be ready before it
+    view.setDisplay(image);
+    $('mini').getContext('2d').drawImage(image, 0, 0, 64, 64);
+  }
+  image.close();
+});
+
+for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => view.view(button.dataset.view));
+$('xray').addEventListener('click', ({ currentTarget }) => {
+  const on = currentTarget.getAttribute('aria-pressed') !== 'true';
+  currentTarget.setAttribute('aria-pressed', String(on));
+  view.setXray(on);
+});
+$('center').addEventListener('click', () => attempt(api.ask('center')));
+$('motors').addEventListener('change', async ({ target }) => {
+  await attempt(api.ask('motors', { on: target.checked }));
+  delete shown.motors;
+});
+for (const button of document.querySelectorAll('[data-where]')) {
+  button.addEventListener('click', () => {
+    attempt(api.ask('robot', { where: button.dataset.where }));
+    $('link-menu').hidePopover();
+  });
+}
+$('play').addEventListener('click', () => attempt(state?.move ? api.ask('stop') : play()));
+$('record').addEventListener('click', () => attempt(record()));
+$('add').addEventListener('click', addPose);
+$('remove').addEventListener('click', removePose);
+$('title').addEventListener('input', ({ target }) => {
+  draft.title = target.value;
+  draft.dirty = true;
+  $('save').disabled = !draft.keys.length;
+});
+$('loop').addEventListener('change', ({ target }) => {
+  draft.loop = target.checked;
+  draft.dirty = true;
+  showEditor();
+});
+$('save').addEventListener('click', () => attempt(save()));
+$('delete').addEventListener('click', () => attempt(deleteMove()));
+$('export').addEventListener('click', exportMove);
+$('new').addEventListener('click', () => edit(null));
+$('picture').addEventListener('change', ({ target }) => {
+  if (target.files[0]) showPicture(target.files[0]);
+  target.value = '';
+});
+$('picture-off').addEventListener('click', () => attempt(api.ask('clear')));
+$('language').addEventListener('change', ({ target }) => {
+  localStorage.setItem('language', target.value);
+  choose(target.value);
+  if (info) build();
+});
+
+// Files dropped on the robot: a picture for its display, or a move.
+const stage = $('stage');
+stage.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  stage.classList.add('dropping');
+});
+stage.addEventListener('dragleave', () => stage.classList.remove('dropping'));
+stage.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  stage.classList.remove('dropping');
+  const file = event.dataTransfer.files[0];
+  if (!file) return;
+  if (!file.name.endsWith('.json')) {
+    showPicture(file);
+    return;
+  }
+  try {
+    edit(JSON.parse(await file.text()));
+    draft.dirty = true;
+    await attempt(play());
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input:not([type=range]):not([type=checkbox]), select, [popover]')) return;
+  if (event.key === ' ' && !event.target.closest('button')) {
+    event.preventDefault();
+    $('play').click();
+  } else if (event.key === 'Delete' || event.key === 'Backspace') removePose();
+});
+
+// The key came in a cookie: out of the address bar, and of the history.
+if (location.search) history.replaceState(null, '', '/');
+
+const wanted = localStorage.getItem('language') ?? (navigator.language.startsWith('pt') ? 'pt' : 'en');
+$('language').value = wanted;
+choose(wanted);
+$('link-text').textContent = t('connecting');
+$('play').lastElementChild.textContent = t('play');
+$('record').lastElementChild.textContent = t('record');

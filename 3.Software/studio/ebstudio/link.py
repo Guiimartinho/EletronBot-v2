@@ -1,0 +1,106 @@
+"""The robot at the other end: the host SDK's, on USB or emulated, or a stand-in in
+Python for when the SDK is not built.
+
+A link takes one frame at a time (the display's image and the six set-points) and says
+where the joints are. It belongs to one thread, the engine's.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from .joints import LIMITS, NAMES
+
+SDK_PYTHON = Path(__file__).resolve().parents[2] / "electronbot-sdk" / "python"
+EMULATED = "loopback"
+
+
+class LinkError(RuntimeError):
+    """The robot cannot be opened, or stopped answering. The message says why."""
+
+
+class SdkLink:
+    """A robot through the host SDK (../../electronbot-sdk): "usb", "usb:VVVV:PPPP", or
+    "loopback", the one the SDK emulates."""
+
+    def __init__(self, where: str, library: str | None = None):
+        electronbot = _binding()
+        self.error_type = electronbot.RobotError
+        self.where = where
+        self.emulated = where == EMULATED
+        self.detail = "electronbot-sdk " + electronbot.version(library)
+        try:
+            self.bot = electronbot.Robot(where, library=library)
+        except electronbot.RobotError as e:
+            raise LinkError(str(e)) from None
+
+    def send(self, rgb, pose: dict[str, float], motors: bool) -> dict[str, float]:
+        """Send a frame; the joints as the robot last reported them."""
+        try:
+            self.bot.set_image(rgb)
+            self.bot.set_joints([pose[name] for name in NAMES], motors)
+            self.bot.sync()
+            return dict(zip(NAMES, self.bot.joints()))
+        except self.error_type as e:
+            raise LinkError(str(e)) from None
+
+    def close(self) -> None:
+        self.bot.close()
+
+
+class PythonLink:
+    """An emulated robot without the SDK: the joints are where they were told to be, a
+    frame later, if the motors are on. As in the firmware, a set-point out of its range is
+    ignored."""
+
+    def __init__(self):
+        self.where, self.emulated, self.detail = EMULATED, True, "without the SDK"
+        self.at = dict.fromkeys(NAMES, 0.0)
+        self.shown = None
+        self.frames = 0
+
+    def send(self, rgb, pose: dict[str, float], motors: bool) -> dict[str, float]:
+        before = dict(self.at)
+        if motors:
+            for name, angle in pose.items():
+                if LIMITS[name][0] <= angle <= LIMITS[name][1]:
+                    self.at[name] = angle
+        self.shown = rgb
+        self.frames += 1
+        return before
+
+    def close(self) -> None:
+        pass
+
+
+def _binding():
+    if str(SDK_PYTHON) not in sys.path:
+        sys.path.append(str(SDK_PYTHON))
+    import electronbot
+    return electronbot
+
+
+def sdk_library(path: str | None = None) -> str | None:
+    """The SDK library's path, or None when it is not built."""
+    return _binding().find_library(path)
+
+
+def open_link(where: str | None = None, library: str | None = None):
+    """The robot at `where`: "usb", "usb:VVVV:PPPP", "loopback" (emulated), or "auto": the
+    one on USB if there is one, or else the emulated one."""
+    where = where or os.environ.get("ELECTRONBOT_ROBOT") or "auto"
+    built = sdk_library(library)
+    if where == "auto":
+        if built is None:
+            return PythonLink()
+        try:
+            return SdkLink("usb", library)
+        except LinkError:
+            return SdkLink(EMULATED, library)
+    if built is None:
+        if where == EMULATED:
+            return PythonLink()
+        raise LinkError("the SDK library is not built: see 3.Software/electronbot-sdk/README.md")
+    return SdkLink(where, library)

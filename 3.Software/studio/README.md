@@ -1,0 +1,129 @@
+# ElectronBot Studio
+
+The robot in 3D in your browser: move it, change its face, and make it moves of your own.
+It drives the robot on USB or, without one, an emulated robot. It runs on Windows 10/11
+and Linux, and does for this version what Electron Studio, on Unity, does for the original.
+
+![The Studio: taking the robot by an arm, changing its face, playing a move and seeing the mechanism inside](studio.webp)
+
+## Start
+
+```bash
+cd 3.Software/studio
+pip install -r requirements.txt     # Python 3.10 or later: aiohttp, numpy, pillow
+python studio.py
+```
+
+The page opens at <http://127.0.0.1:8023/>, in English or Portuguese. Nothing comes from the
+internet. The robot is the one on USB if there is one, or else an emulated one:
+
+| Option | What it does |
+|---|---|
+| `--robot usb`, `usb:VVVV:PPPP`, `loopback` | This robot only. `loopback` is the emulated one |
+| `--sdk PATH` | The [host SDK](../electronbot-sdk/README.md#build)'s library. A robot on USB needs it; the emulated robot also works without it |
+| `--lan` | Lets other devices on the network in, such as a phone, with the key it prints |
+| `--moves FOLDER` | Where your moves are saved (`my-moves/`, here) |
+| `--port N`, `--no-browser` | Another port; do not open the page |
+
+A robot on USB starts with its motors off, because nobody knows how its joints were left.
+Turn them on at the top of the page: it holds the position it is in and goes on from there.
+
+## Use
+
+- **Move it.** Take the robot by the head, the body or an arm, or use the sliders. Drag the
+  background to turn around it. *See inside* shows the servos, the gears and the boards.
+- **Its face.** Click an expression, choose the eyes' colour, or drop a picture or a GIF on
+  the robot. The eyes follow the mouse, blink, and look around when nothing happens.
+- **Moves.** Click one to play it. It also opens in the time line, with a curve for each joint.
+- **Make a move from poses.** Put the robot in a pose and press *Add pose*, once for each
+  pose. Drag a pose in the time line to change when it happens; click it to change the pose
+  or the expression.
+- **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
+  move its arms by hand: the Studio records what the joints measure.
+- *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
+  robot opens.
+
+## What keeps the robot safe
+
+Whatever asks for a movement, the engine sends the robot only positions that:
+
+- are in the joints' ranges;
+- get there under a top speed for each joint, starting and stopping gently;
+- keep an arm raised beside the head open. In the CAD model a closed one reaches the head
+  ([clearance table](../../4.CAD-Model/STATUS.md#animation-verified)), so the arm opens before it goes up there
+  and closes after it is down.
+
+When the Studio closes, the robot goes to the middle and its motors are turned off.
+
+## API
+
+Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
+
+| Command | Arguments | |
+|---|---|---|
+| `joints` | `{"body": 30, "head": -5}` | Degrees. The joints: `head`, `left_roll`, `left_pitch`, `right_roll`, `right_pitch`, `body` ([ranges](../electronbot-sdk/README.md#use)) |
+| `center`, `stop` | | All joints to 0; stop where it is |
+| `face` | `{"expression": "happy", "seconds": 3}` | Without `seconds`, until it changes again |
+| | `{"look": [0.5, 0]}` | Where the eyes look, -1 to 1: right, down |
+| | `{"color": "#5fd7ff"}` | The eyes' colour; `null` for white |
+| `speak` | `{"level": 0.7}` | How loud it is speaking now, 0 to 1: the eyes follow. Send it many times a second |
+| `play` | `{"name": "wave", "loop": false}` | A move by its name, or `{"move": {...}}` |
+| `pause`, `seek` | `{"on": true}`, `{"t": 1.2}` | Of the move being played |
+| `record` | `{"on": true}`, then `{"on": false, "title": "Mine"}` | The second one answers with the move |
+| `motors` | `{"on": true}` | |
+| `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
+| `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it away |
+
+```bash
+curl -X POST http://127.0.0.1:8023/api/play -d '{"name": "wave"}'
+curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
+```
+
+- `GET /api/state` has the joints, the expression, the move and the connection; `GET /api/face.png`,
+  what is on the display; `GET /api/info`, the joints, the expressions and the moves there are.
+- `GET`, `PUT` and `DELETE /api/moves/NAME` read, save and delete a move.
+- The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
+  the same commands: `{"do": "joints", "body": 30}`; with an `"id"`, it answers.
+- What is wrong comes back as `{"error": "..."}`.
+
+**Who may use it.** Programs and browsers on this computer. Another device needs `--lan` and
+the key, in the address (`?key=...`) or as `Authorization: Bearer KEY`. Web sites open in the
+same browser are refused.
+
+## Moves
+
+```json
+{"format": 1, "name": "yes", "title": "Yes", "loop": false,
+ "keys": [{"t": 0.0, "joints": {"head": 0}, "face": "happy"},
+          {"t": 0.3, "joints": {"head": 12}},
+          {"t": 0.6, "joints": {"head": 0}}]}
+```
+
+A key says where some joints are at a time (seconds, degrees), and may change the expression.
+Between keys the joints go smoothly, and never beyond them. A joint that no key names stays
+where it was.
+
+## Files
+
+| Path | What |
+|---|---|
+| `ebstudio/engine.py` | Runs the robot, 30 times a second: joints, face, moves, recording |
+| `ebstudio/joints.py` | The joints' ranges and speeds, and the rule for raised arms |
+| `ebstudio/faces.py` | Draws the eyes: 17 expressions, from numbers, after the original ones by [oooooohmygosh](https://space.bilibili.com/38053181) |
+| `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
+| `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |
+| `ebstudio/server.py` | The page and the API |
+| `ebstudio/web/` | The page: plain JavaScript, no build step. `vendor/` has [three.js](https://threejs.org) (MIT) |
+| `tools/build_model.py` | Makes the 3D model from the CAD export and the boards' pictures |
+| `tools/build_three.py` | Bundles three.js, pinned and checked |
+
+## Tests
+
+```bash
+pip install pytest pytest-cov
+python -m pytest 3.Software/studio
+```
+
+They run the engine with a clock moved by hand, the server with real requests, and the page's
+arithmetic in Node.js against the engine's and the CAD animation's. Those in Node.js, and the
+one with the SDK, are skipped where there is none. [STATUS.md](STATUS.md) says what is verified.

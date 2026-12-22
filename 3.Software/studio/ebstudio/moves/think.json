@@ -1,0 +1,8 @@
+{"format": 1, "name": "think", "title": "Think", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "thinking"},
+  {"t": 0.7, "joints": {"right_pitch": 118, "right_roll": 0, "head": -6, "body": 9, "left_pitch": 30}},
+  {"t": 1.6, "joints": {"right_pitch": 112, "head": -9}},
+  {"t": 2.5, "joints": {"right_pitch": 118, "head": -5, "body": 9, "left_pitch": 30}},
+  {"t": 2.9, "joints": {"right_pitch": 125, "head": 10}, "face": "surprised"},
+  {"t": 3.5, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "happy"}]}

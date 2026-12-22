@@ -1,0 +1,8 @@
+{"format": 1, "name": "sulk", "title": "Sulk", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "sad"},
+  {"t": 0.9, "joints": {"head": -14, "body": 16, "left_pitch": -12, "right_pitch": -12, "left_roll": 0, "right_roll": 0}},
+  {"t": 1.6, "joints": {"head": -15, "body": 11}},
+  {"t": 2.3, "joints": {"head": -14, "body": 19}},
+  {"t": 3.0, "joints": {"head": -15, "body": 16, "left_pitch": -12, "right_pitch": -12, "left_roll": 0, "right_roll": 0}},
+  {"t": 3.8, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}}]}

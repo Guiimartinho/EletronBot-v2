@@ -1,0 +1,8 @@
+{"format": 1, "name": "yes", "title": "Yes", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0}, "face": "happy"},
+  {"t": 0.24, "joints": {"head": 10}},
+  {"t": 0.58, "joints": {"head": -13}},
+  {"t": 0.9, "joints": {"head": 8}},
+  {"t": 1.22, "joints": {"head": -13}},
+  {"t": 1.6, "joints": {"head": 0}}]}

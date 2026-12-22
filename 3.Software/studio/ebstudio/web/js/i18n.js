@@ -1,0 +1,90 @@
+// The page's words, in English and Portuguese. Elements ask for theirs with data-i18n (the
+// text), data-i18n-label (aria-label and tooltip) and data-i18n-placeholder.
+
+export const WORDS = {
+  en: {
+    expressions: 'Expressions', moves: 'Moves', eyes: 'Eye colour', white: 'White',
+    custom_color: 'Another colour', picture: 'Picture…', picture_off: 'Back to the eyes',
+    joints: 'Joints', motors: 'Motors', center: 'Center', both_arms: 'Move both arms together',
+    motors_off: 'The motors are off: the joints can be moved by hand.',
+    head: 'Head', body: 'Body', left_arm: 'Left arm', right_arm: 'Right arm', raise: 'raise', open: 'open',
+    tilt: 'tilt', turn: 'turn',
+    view_home: 'Default view', view_front: 'Front', view_side: 'Side', view_back: 'Back', xray: 'See inside',
+    hint: 'Take the robot by the head, the body or an arm and move it. Drag the background to turn around it.',
+    hint_head: 'Head: up and down tilts it, sideways turns the body', hint_body: 'Body: drag sideways to turn it',
+    hint_left: 'Left arm: up and down raises it, sideways opens it',
+    hint_right: 'Right arm: up and down raises it, sideways opens it',
+    drop: 'Drop a picture or a move here',
+    new_move: 'New', play: 'Play', stop: 'Stop', record: 'Record', recording: 'Stop recording', add_pose: 'Add pose',
+    delete_pose: 'Delete pose', loop: 'Repeat', save: 'Save', delete_move: 'Delete move', export: 'Export',
+    title: 'Name of the move', untitled: 'New move', recorded: 'Recording', editing: 'Editing the pose at {t} s',
+    empty: 'Move the robot, then press “Add pose”. Do it again for each pose of the move, or press “Record” and just move it.',
+    saved: 'Saved: {name}', deleted: 'Deleted: {name}', undo: 'Undo', replaced: 'You were editing another move.',
+    offline: 'The Studio is not running', connecting: 'Connecting…', emulated: 'Emulated robot', usb: 'Robot on USB',
+    robot: 'Robot', use_usb: 'Use the robot on USB', use_emulated: 'Use the emulated robot',
+    no_robot: 'No robot', fps: '{n} frames/s', language: 'Language', nothing_moved: 'Nothing was recorded',
+    confirm_motors: 'Motors on: the robot holds its position.',
+    face: { neutral: 'Neutral', excited: 'Excited', sad: 'Sad', angry: 'Angry', scared: 'Scared', disdain: 'Disdain',
+      happy: 'Happy', surprised: 'Surprised', sleepy: 'Sleepy', asleep: 'Asleep', love: 'In love', wink: 'Wink',
+      curious: 'Curious', thinking: 'Thinking', listening: 'Listening', suspicious: 'Doubtful', tired: 'Tired' },
+    move: { wave: 'Wave', yes: 'Yes', no: 'No', dance: 'Dance', celebrate: 'Celebrate', hug: 'Hug', stretch: 'Stretch',
+      'look-around': 'Look around', think: 'Think', sulk: 'Sulk', grumble: 'Grumble', sleep: 'Sleep', bow: 'Bow',
+      march: 'March' },
+  },
+  pt: {
+    expressions: 'Expressões', moves: 'Movimentos', eyes: 'Cor dos olhos', white: 'Branco',
+    custom_color: 'Outra cor', picture: 'Imagem…', picture_off: 'Voltar aos olhos',
+    joints: 'Juntas', motors: 'Motores', center: 'Centralizar', both_arms: 'Mover os dois braços juntos',
+    motors_off: 'Os motores estão desligados: dá para mover as juntas com a mão.',
+    head: 'Cabeça', body: 'Corpo', left_arm: 'Braço esquerdo', right_arm: 'Braço direito', raise: 'levantar',
+    open: 'abrir', tilt: 'inclinar', turn: 'girar',
+    view_home: 'Vista padrão', view_front: 'Frente', view_side: 'Lado', view_back: 'Costas', xray: 'Ver por dentro',
+    hint: 'Pegue o robô pela cabeça, pelo corpo ou por um braço e mova. Arraste o fundo para girar em volta dele.',
+    hint_head: 'Cabeça: para cima e para baixo inclina, para os lados gira o corpo',
+    hint_body: 'Corpo: arraste para os lados para girar',
+    hint_left: 'Braço esquerdo: para cima e para baixo levanta, para os lados abre',
+    hint_right: 'Braço direito: para cima e para baixo levanta, para os lados abre',
+    drop: 'Solte aqui uma imagem ou um movimento',
+    new_move: 'Novo', play: 'Tocar', stop: 'Parar', record: 'Gravar', recording: 'Parar de gravar',
+    add_pose: 'Adicionar pose', delete_pose: 'Apagar pose', loop: 'Repetir', save: 'Salvar',
+    delete_move: 'Apagar movimento', export: 'Exportar',
+    title: 'Nome do movimento', untitled: 'Novo movimento', recorded: 'Gravação', editing: 'Editando a pose em {t} s',
+    empty: 'Mova o robô e clique em “Adicionar pose”. Repita para cada pose do movimento, ou clique em “Gravar” e só mova.',
+    saved: 'Salvo: {name}', deleted: 'Apagado: {name}', undo: 'Desfazer', replaced: 'Você estava editando outro movimento.',
+    offline: 'O Studio não está rodando', connecting: 'Conectando…', emulated: 'Robô emulado', usb: 'Robô no USB',
+    robot: 'Robô', use_usb: 'Usar o robô no USB', use_emulated: 'Usar o robô emulado',
+    no_robot: 'Sem robô', fps: '{n} quadros/s', language: 'Idioma', nothing_moved: 'Nada foi gravado',
+    confirm_motors: 'Motores ligados: o robô segura a posição.',
+    face: { neutral: 'Neutro', excited: 'Animado', sad: 'Triste', angry: 'Bravo', scared: 'Assustado', disdain: 'Desdém',
+      happy: 'Feliz', surprised: 'Surpreso', sleepy: 'Com sono', asleep: 'Dormindo', love: 'Paixão', wink: 'Piscadela',
+      curious: 'Curioso', thinking: 'Pensando', listening: 'Ouvindo', suspicious: 'Suspeito', tired: 'Cansado' },
+    move: { wave: 'Acenar', yes: 'Sim', no: 'Não', dance: 'Dançar', celebrate: 'Comemorar', hug: 'Abraçar',
+      stretch: 'Espreguiçar', 'look-around': 'Olhar em volta', think: 'Pensar', sulk: 'Ficar triste', grumble: 'Resmungar',
+      sleep: 'Dormir', bow: 'Reverência', march: 'Marchar' },
+  },
+};
+
+let words = WORDS.en;
+let current = 'en';
+
+export function choose(language) {
+  current = language in WORDS ? language : 'en';
+  words = WORDS[current];
+  document.documentElement.lang = current === 'pt' ? 'pt-BR' : current;
+  for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll('[data-i18n-label]')) {
+    e.title = t(e.dataset.i18nLabel);
+    e.setAttribute('aria-label', e.title);
+  }
+  for (const e of document.querySelectorAll('[data-i18n-placeholder]')) e.placeholder = t(e.dataset.i18nPlaceholder);
+}
+
+export const language = () => current;
+
+/** The words for `key`, with {name} filled in from `values`. */
+export function t(key, values = {}) {
+  return (words[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+}
+
+export const faceName = (name) => words.face[name] ?? name;
+export const moveName = ({ name, title, own }) => (own ? title : words.move[name] ?? title);

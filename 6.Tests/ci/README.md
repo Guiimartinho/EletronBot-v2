@@ -23,11 +23,12 @@ results as an HTML report.
 - Renode 1.17.1 (portable);
 - the Zephyr Python requirements;
 - the host software's packages, in their own layer: `pytest-cov`, OpenCV with the contrib modules (headless; the KCF and CSRT trackers, and the Haar detector of OpenCV 5), NumPy, Pillow and pyvirtualcam;
+- for the Studio, in their own layer: aiohttp, and Node.js to run its page's JavaScript in the tests;
 - for the host SDK, in their own layer: `libusb-1.0-0-dev` and `pkg-config`, and MinGW-w64 (C, Win32 threads) for the Windows build. The Windows build downloads the libusb source it pins (about 650 KB) once, into its build folder in `/work`.
 
 The `python` and `webcam` stages download the webcam app's face-detection model (YuNet, about 230 KB, pinned and checked against its SHA-256) once, into `/work/models`.
 
-The image takes about 2.8 GB, and the Zephyr workspace about 2 GB in its volume.
+The image takes about 3 GB, and the Zephyr workspace about 2 GB in its volume.
 
 ## On a Docker host
 
