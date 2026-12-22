@@ -11,6 +11,7 @@
 | `ctest`: protocol, robot handle, exports, `electronbot-cli` | All four builds above | All pass |
 | The CI's cross-compiled DLL and `electronbot-cli.exe` | Windows 10 22H2 | Checksums match; the Python tests and the CLI pass with them |
 | Python binding tests | Windows 10 (Python 3.11) with each Windows build; Debian 13 (Python 3.13) | All pass |
+| The protocol code (`src/eb_protocol.c`) as the PC of our head firmware's stream test | The CI: the firmware on `native_sim`, a virtual USB bus, emulated LCD and servos | Frames reach the LCD, set-points the servos, the joints come back; the firmware drops nothing |
 | libusb finds no robot and says so | Windows 10 (`electronbot-cli check`), the CI container (no USB) | `EB_ERR_NOT_FOUND` with an explanation |
 | Coverage of `src/` by the C tests | The CI | 77% of lines, 91% of functions; most of the rest is the USB transport with a robot plugged in |
 

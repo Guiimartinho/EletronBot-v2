@@ -4,13 +4,32 @@
 
 ---
 
+## 📍 Where each phase stands (December 2026)
+
+Everything that can be done without the robot is done; no board has been flashed yet, so everything below is verified by tests and emulation only.
+
+| Phase | Where | State |
+|---|---|---|
+| **-1 · Foundation** | This repository. The protocol is written down in [`eb_protocol.h`](../3.Software/electronbot-sdk/src/eb_protocol.h) (host side) and the [firmware README](../2.Firmware/electronbot-zephyr/README.md#what-the-host-expects) | Done |
+| **0 · Bring-up & setup** | [`6.Tests/bring-up`](../6.Tests/bring-up) | Guides and the link check done, for Windows 10/11 and Linux; the steps on the robot wait for the hardware |
+| **1 · Webcam-follow** | [`3.Software/webcam-follow`](../3.Software/webcam-follow) | Done, on Windows 10/11 and Linux, tested against an emulated robot |
+| **2 · Zephyr (head)** | [`2.Firmware/electronbot-zephyr`](../2.Firmware/electronbot-zephyr) | Done, tested on emulated hardware and on Renode |
+| **3 · Servos** | [`2.Firmware/servodrive-zephyr`](../2.Firmware/servodrive-zephyr), [`1.Hardware/servodrive-v2`](../1.Hardware/servodrive-v2) | A reference port for a larger MCU, tested in emulation; the STM32F042 board keeps the original firmware |
+
+Two decisions below have changed since:
+
+- **PC software:** instead of the AHK DLL (Windows only, on libusb-win32), a new host SDK ([`3.Software/electronbot-sdk`](../3.Software/electronbot-sdk), C on libusb-1.0 with a Python binding) drives the robot from Windows, Linux and macOS. It keeps the `AHK_*` calls.
+- **Driver binding:** our head firmware asks Windows for WinUSB itself (Microsoft OS 2.0 descriptors), so it needs no Zadig. The original firmware still does.
+
+---
+
 ## ⚠️ Factual corrections (derived from the code)
 
 | # | Previous assumption | Reality in the code |
 |---|---|---|
 | **C1** | "You can move the servo without sending an image" | **False.** The only send path is `Sync()`, which **always uploads the entire frame (172,800 B)** (`SyncTask`: 4×(84×512 + 224-byte tail)). The 6 joints travel in the **32 bytes of the tail**. ⇒ control loop rate = full-frame upload rate; the display is always being fed. |
 | **C2** | Reading angles is straightforward | `GetJointAngles` only reflects the **last `Sync`**, and the wrapper reads **2×** with a `Sleep 10` in between. "Physical-priority" mode costs one cycle + handshake. |
-| **C3** | Generic limits | **Confirmed:** raw `SetJointAngles(j1..j6)` → **j1=head (±15°)**, j2=left-arm-open, j3=right-arm-raise, j4=right-arm-open, j5=left-arm-raise, **j6=waist/rotation (±90°)**. The webcam rotates **j6**. |
+| **C3** | Generic limits | Raw `SetJointAngles(j1..j6)`, from the original firmware's joint table (`legacy/2.Firmware/ElectronBot-fw/Bsp/robot.h`): **j1 = head pitch (-15 to 15°)**, j2 = left arm roll (0 to 30°), j3 = left arm pitch (-20 to 180°), j4 = right arm roll (0 to 30°), j5 = right arm pitch (-20 to 180°), **j6 = body yaw (-90 to 90°)**. The firmware ignores a set-point out of its joint's range. The webcam rotates **j6**. *(Corrected: this row first followed the AHK wrapper's comments, which swap j3 and j5 and give ±30° and ±180° for the arms.)* |
 | **C4** | "Mirrored camera" | The bridge applies `flip(img, -1)` = **180° rotation** (camera mounted upside down). Detection and the control signal have to undo this. |
 | **C5** | — | `USB_ScanDevice(PID, VID)` has its **arguments swapped**; VID/PID = `0x1001/0x8023`. |
 
@@ -71,7 +90,7 @@ Acceptance criteria per phase (DoD), risk register, latency metric, and defining
 
 | Risk | Sev. | When | Mitigation |
 |---|---|---|---|
-| Driver binding / Zadig | High | Phase 0 | Validate the connection before any new code |
+| Driver binding / Zadig | High | Phase 0 | Validate the connection before any new code; our firmware asks Windows for WinUSB itself |
 | Brownout with 6 servos on USB | Medium | Phase 0/1 | Limit simultaneous movement; measure current; only move j6 in Phase 1 |
 | Reimplementing custom USB on Zephyr byte-by-byte | High | Phase 2 | Spec first; test against `Sample.exe` at every step |
 | Cascade loop oscillation | Medium | Phase 1 | EMA + deadzone + rate-limit; velocity control |

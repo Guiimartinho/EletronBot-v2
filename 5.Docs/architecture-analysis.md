@@ -52,7 +52,7 @@ Topology = **USB tree + a single shared I2C bus**.
 
 ## 3.Software — Layered host (PC) stack
 
-- **USB driver (base):** `_Tools/BotDriver` installs **libusb-win32** → the robot enumerates as a **raw bulk device, not a COM port**. VID **0x1001** / PID **0x8023** (app); 0x0483/0x5740 (bootloader).
+- **USB driver (base):** `_Tools/BotDriver` installs **libusb-win32** → with it bound, the robot is a **raw bulk device, not a COM port** (the firmware describes a CDC serial port, which Windows otherwise binds its serial driver to). VID **0x1001** / PID **0x8023** (app); 0x0483/0x5740 (bootloader).
 - **Transport:** `USBInterface.dll` (C-ABI over libusb0). Endpoints **EP1_OUT 0x01** (host→device), **EP1_IN 0x81** (device→host).
 - **Core — `ElectronBotSDK-LowLevel`:** the `ElectronLowLevel` class that *is* the link. Protocol per `Sync()`:
   - `SetImageSrc` → 240×240, BGRA→RGB = **172,800 bytes** into a ping-pong TX.
@@ -62,7 +62,7 @@ Topology = **USB tree + a single shared I2C bus**.
   - **Player** — plays images or MP4/MOV via OpenCV. ⚠️ `SetPose`/`GetPose` are **empty stubs** (old LowLevel header without `SetJointAngles`) → **the Player only controls the screen, not the servos**.
   - **UnityBridge** — `extern "C"` plugin with 4 entry points (`Native_OnInit/OnFixUpdate/OnKeyFrameChange/OnExit`); `OnFixUpdate` is non-blocking (detached thread).
 - **Front-end 1 — `Unity/ElectronBot-Studio`** (Unity 2020.1.6f1, C#): 6-DOF on-screen rig via sliders; P/Invokes the 4 `Native_*` per FixedUpdate (~20 Hz). 3 modes: **0 = model-priority** (PC commands), **1 = disabled**, **2 = physical-priority** (reads the robot posed by hand). Keyframe authoring stores {6 angles, backlight, media}. `Unity/Release` ships Windows/Linux players v0.0.1.
-- **Front-end 2 — `_Tools/AHK-ExpansionPack`** (AutoHotkey v1): a separate build of the SDK (OpenCV 4.5.5). Joint limits: head ±15, waist ±90, open arm ±30, raise arm ±180. 8 demos (WeChat control, face mirror, voice, etc.).
+- **Front-end 2 — `_Tools/AHK-ExpansionPack`** (AutoHotkey v1): a separate build of the SDK (OpenCV 4.5.5). Its comments give the joint limits as head ±15, waist ±90, open arm ±30, raise arm ±180, and swap j3 and j5; the firmware's joint table is the authority: j1 head pitch (-15 to 15), j2 left arm roll (0 to 30), j3 left arm pitch (-20 to 180), j4 right arm roll (0 to 30), j5 right arm pitch (-20 to 180), j6 body yaw (-90 to 90). 8 demos (WeChat control, face mirror, voice, etc.).
 - **Calibration — `_Tools/ServoToolKit`:** Qt5 GUI via **libusb-1.0**. **Requires flashing its own firmware** (`ElectronBot-fw-servo-toolkit.hex`) onto the head, temporarily replacing the app; connect **one servo at a time** when addresses are not yet set.
 
 ⚠️ **Version drift:** CMake points to OpenCV 3.4.8 (`opencv_world348d`, debug) but the shipped DLLs are 4.5.5; CMakeLists have hardcoded paths `D:\Libraries\Cpp\...`.
