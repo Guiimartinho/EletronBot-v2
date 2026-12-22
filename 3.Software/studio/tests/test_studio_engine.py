@@ -47,7 +47,7 @@ def png(color=(200, 10, 10), size=(300, 200), mode="RGB"):
 def test_the_emulated_robot_is_ready(bench):
     state = bench.run(0.5)
     assert state["robot"] == {"connected": True, "where": "loopback", "emulated": True, "detail": "without the SDK",
-                              "error": ""}
+                              "firmware": "", "error": ""}
     assert state["motors"] and state["joints"] == REST and state["move"] is None
     assert state["fps"] == pytest.approx(FPS, abs=0.2)
 

@@ -12,8 +12,9 @@
 #              reference tests, with coverage
 #   webcam     the webcam-follow app driving its emulated robot (log and animation)
 #   zephyr     Twister on native_sim (emulated LCD, servos, USB host), with coverage
-#   builds     firmware for the real boards, with memory use
-#   renode     the head firmware's ELF booted on an emulated STM32F405 (Renode)
+#   builds     firmware for the real boards, with memory use: the head's with its
+#              bootloader, and the file that updates it by the cable
+#   renode     the head's bootloader and firmware on an emulated STM32F405 (Renode)
 #   report     /reports/index.html from all of the above
 #
 # The lanes: sdk, python and webcam; zephyr; builds and renode. The workspace
@@ -51,6 +52,8 @@ export COVERAGE_FILE=$WORK/.coverage
 export WEBCAM_FOLLOW_MODELS=$WORK/models EBMIMIC_MODELS=$WORK/models
 # The SDK library the Python code loads: the sdk stage's Linux build.
 export ELECTRONBOT_SDK=$WORK/sdk/linux
+# The bootloader's tool that signs firmwares, for the tests that make some.
+export EB_IMGTOOL=$WS/bootloader/mcuboot/scripts/imgtool.py
 
 # The webcam app's face-detection model and the imitation's three, downloaded
 # once (pinned and checksummed). Without them their tests are skipped, and the
@@ -150,37 +153,47 @@ stage_zephyr() {
 	return $rc
 }
 
-build_app() { # name board app
+build_app() { # name board app [more for west build]
 	local name=$1 board=$2 app=$3 out=$REPORTS/builds
+	shift 3
 	mkdir -p "$out"
-	west build -p -b "$board" -d "$WORK/build/$name" "$app" 2>&1 | tee "$out/$name.log"
+	west build -p -b "$board" -d "$WORK/build/$name" "$@" "$app" 2>&1 | tee "$out/$name.log"
 	local rc=${PIPESTATUS[0]}
-	grep -A4 "Memory region" "$out/$name.log" > "$out/$name.memory.txt"
-	[ $rc -eq 0 ] && cp "$WORK/build/$name/zephyr/zephyr."{elf,bin,hex} "$out/" 2>/dev/null &&
-		for f in elf bin hex; do mv "$out/zephyr.$f" "$out/$name.$f"; done
+	# With its bootloader there are two programs, each after its name.
+	awk '/Performing build step for/ { print $NF ":" } /Memory region/ { n = 5 } n-- > 0' \
+		"$out/$name.log" > "$out/$name.memory.txt"
 	return $rc
 }
 
+# The head's files are for people: what updates a robot by its cable (.bin) and, for a robot
+# that has no bootloader yet, the bootloader and the firmware for a programmer (.hex).
 stage_builds() {
 	rm -rf "$REPORTS/builds"
 	cd "$WS" || return 1
-	local rc=0
-	build_app head electronbot_f405 "$HEAD_APP" || rc=1
+	local rc=0 out=$REPORTS/builds head=$WORK/build/head servo=$WORK/build/servo name
+	name=electronbot-head-$(awk '/MAJOR|MINOR|PATCHLEVEL/ { v = v dot $3; dot = "." } END { print v }' "$HEAD_APP/VERSION")
+	build_app head electronbot_f405 "$HEAD_APP" --sysbuild &&
+		cp "$head"/electronbot-zephyr/zephyr/zephyr.signed.bin "$out/$name.bin" &&
+		cp "$head"/merged_electronbot_f405*.hex "$out/$name.hex" &&
+		cp "$head"/electronbot-zephyr/zephyr/zephyr.elf "$out/$name.elf" || rc=1
 	if [ -f "$SERVO_APP/CMakeLists.txt" ]; then
 		build_app servo "$SERVO_BOARD" "$SERVO_APP" || rc=1
+		for f in elf bin hex; do cp "$servo/zephyr/zephyr.$f" "$out/servo.$f" || rc=1; done
 	fi
 	return $rc
 }
 
 stage_renode() {
-	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf card=$WORK/card
+	local out=$REPORTS/renode head=$WORK/build/head card=$WORK/card updates=$WORK/updates hex
 	rm -rf "$out" && mkdir -p "$out"
-	[ -f "$elf" ] || { echo "no head ELF: run the builds stage first"; return 1; }
+	hex=$(ls "$head"/merged_electronbot_f405*.hex) || { echo "no head firmware: run the builds stage first"; return 1; }
 	python3 "$HEAD_APP/tests/card/make_card.py" "$card" || return 1
+	python3 "$HEAD_APP/tests/renode/make_updates.py" "$EB_IMGTOOL" "$head/electronbot-zephyr/zephyr/zephyr.bin" \
+		"$updates" || return 1
 	# The renode-test wrapper always puts its results in the current folder.
 	cd "$out" || return 1
-	renode-test -j 2 --variable "ELF:$elf" --variable "CARD:$card/card.img" \
-		"$HEAD_APP/tests/renode/head.robot" "$HEAD_APP/tests/renode/card.robot"
+	renode-test -j 3 --variable "HEX:$hex" --variable "CARD:$card/card.img" --variable "UPDATES:$updates" \
+		"$HEAD_APP"/tests/renode/{head,card,update}.robot
 }
 
 stage_report() {

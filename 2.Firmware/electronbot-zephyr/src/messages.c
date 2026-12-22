@@ -10,7 +10,9 @@
 #include "card.h"
 #include "messages.h"
 #include "protocol.h"
+#include "solo.h"
 #include "stacks.h"
+#include "update.h"
 #include "usb_link.h"
 
 LOG_MODULE_REGISTER(eb_messages, CONFIG_EB_LOG_LEVEL);
@@ -30,6 +32,7 @@ static K_SEM_DEFINE(waiting, 0, 1);
 
 static uint8_t answer[EB_ANSWER_BYTES];
 static size_t answer_len;
+static bool restart;                    /* once the host has read it */
 
 EB_STACK_DEFINE(stack, 3072);
 static struct k_thread thread;
@@ -62,14 +65,18 @@ static enum eb_answer answer_to(int error)
 static enum eb_answer about(void)
 {
 	struct eb_card_view card;
+	struct eb_update_view update;
 
 	(void)eb_card_look();
 	eb_card_get(&card);
+	eb_update_get(&update);
 	put(0, EB_FIRMWARE_VERSION);
-	put(1, IS_ENABLED(CONFIG_EB_CARD) ? EB_CAN_SHOW_CLIPS : 0);
+	put(1, (IS_ENABLED(CONFIG_EB_CARD) ? EB_CAN_SHOW_CLIPS : 0) |
+	       (IS_ENABLED(CONFIG_EB_UPDATE) ? EB_CAN_UPDATE : 0));
 	put(2, card.mounted ? card.size_kb : 0);
 	put(3, card.mounted ? card.free_kb : 0);
-	answer_len = EB_ANSWER_VALUES_OFF + 4 * 4;
+	put(4, update.build);
+	put(5, update.state);
 	return EB_ANSWER_OK;
 }
 
@@ -117,6 +124,14 @@ static enum eb_answer attend(void)
 		return answer_to(eb_card_remove(m.name));
 	case EB_MESSAGE_WRITE:
 		return answer_to(eb_card_write(m.name, m.offset, m.total, m.data, m.size));
+	case EB_MESSAGE_UPDATE:
+		if (m.offset == 0) {
+			eb_solo_show(EB_LOOK_ASLEEP);
+		}
+		return answer_to(eb_update_write(m.offset, m.total, m.data, m.size));
+	case EB_MESSAGE_RESTART:
+		restart = IS_ENABLED(CONFIG_EB_UPDATE);
+		return restart ? EB_ANSWER_OK : EB_ANSWER_UNKNOWN;
 	default:
 		return EB_ANSWER_UNKNOWN;
 	}
@@ -133,6 +148,7 @@ static void run(void *a, void *b, void *c)
 		(void)k_sem_take(&waiting, K_FOREVER);
 		memset(answer, 0, sizeof(answer));
 		answer_len = 0;
+		restart = false;
 		result = attend();
 		memcpy(answer, EB_ANSWER_MAGIC, 4);
 		answer[EB_MESSAGE_WHAT_OFF] = taken[EB_MESSAGE_WHAT_OFF];
@@ -171,4 +187,11 @@ const uint8_t *eb_messages_answer(size_t *len)
 	*len = answer_len;
 	taken = NULL;
 	return answer;
+}
+
+bool eb_messages_answered(void)
+{
+	/* Messages work both ways, so the next update can come: that ends this one's trial. */
+	eb_update_keep();
+	return restart;
 }

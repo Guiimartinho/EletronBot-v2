@@ -17,6 +17,7 @@ import json
 import logging
 import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,7 +29,7 @@ from .apps import Apps
 from .door import Door
 from .engine import Engine
 from .faces import LOOKS, Face
-from .link import CardError
+from .link import Refused
 from .moves import Library, Move, MoveError
 from .reflexes import REFLEXES
 
@@ -58,7 +59,8 @@ class Studio:
         self.png: tuple[int, bytes] = (-1, b"")
         self.portraits: dict[str, bytes] = {}
         self.moves_changed = self.clips_changed = 0
-        self.keeping = threading.Lock()                             # a clip on its way to the robot's card
+        self.sending = threading.Lock()                             # something is on its way to the robot:
+        self.going = ""                                             # a "clip" or a "firmware"
         self.closing = threading.Event()
         self.preview: tuple[int, bytes] = (0, b"")
         engine.reacts = self.apps.settings.of("senses").get("react") != "off"
@@ -143,8 +145,11 @@ class Studio:
 
     def state(self, here: bool) -> dict:
         """The robot's state and, for this computer only, what goes on around it. `clip`: how
-        much of one has gone to the robot's card, while one is on its way."""
-        return {**self.engine.state(), "clip": (self.engine.sending() or 0.0) if self.keeping.locked() else None,
+        much of one has gone to the robot's card, while one is on its way. `update`: the same of
+        a new firmware, and its version."""
+        going, sent = self.going, self.engine.sending() or 0.0
+        return {**self.engine.state(), "clip": sent if going == "clip" else None,
+                "update": {"version": self.engine.updating, "sent": sent} if going == "firmware" else None,
                 "here": here, "apps": self.apps.state() if here else {}, "door": self.door.url if here else ""}
 
     def _find(self, name: str) -> Move:
@@ -184,6 +189,7 @@ class Studio:
             web.get("/api/clips", self._clips),
             web.post("/api/clips", self._clip_add),
             web.delete("/api/clips/{name}", self._clip_delete),
+            web.post("/api/firmware", self._firmware),
             web.post("/api/{command}", self._post),
             web.static("/web", WEB),
         ])
@@ -238,7 +244,7 @@ class Studio:
             if e.status < 400:
                 raise
             return _json({"error": e.text or e.reason}, e.status)
-        except CardError as e:
+        except Refused as e:
             return _json({"error": str(e), "note": e.note}, 400)
         except (ValueError, MoveError) as e:
             return _json({"error": str(e)}, 400)
@@ -338,11 +344,21 @@ class Studio:
                     file.write(piece)
             return _json({"name": await _aside(self._keep, path, bool(size), event, title)})
 
-    def _keep(self, path: Path, given: bool, event: str | None, title: str) -> str:
-        """One at a time, and not on the server's thread: it may take minutes."""
-        with self.keeping:
+    @contextmanager
+    def _on_its_way(self, what: str):
+        """One thing at a time goes to the robot, and not on the server's thread: it may take
+        minutes."""
+        with self.sending:
             if self.closing.is_set():
                 raise ValueError("the Studio is closing")
+            self.going = what
+            try:
+                yield
+            finally:
+                self.going = ""
+
+    def _keep(self, path: Path, given: bool, event: str | None, title: str) -> str:
+        with self._on_its_way("clip"):
             clip = b""
             if not given:
                 clip = self.engine.showing()
@@ -358,6 +374,17 @@ class Studio:
         await _aside(self.engine.forget, request.match_info["name"])
         self.clips_changed += 1
         return _json({"ok": True})
+
+    async def _firmware(self, request) -> web.Response:
+        """Put a new firmware in the robot, from the file in the body; the version it runs then.
+        Another device does not: whoever changes that changes the robot for good."""
+        if not _here(request):
+            raise ValueError("only on the Studio's own computer")
+        return _json({"version": await _aside(self._update, await request.read())})
+
+    def _update(self, data: bytes) -> str:
+        with self._on_its_way("firmware"):
+            return self.engine.update(data)
 
     def _png(self) -> bytes:
         """The display's image, encoded once per frame however many are watching."""

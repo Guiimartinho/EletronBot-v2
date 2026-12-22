@@ -49,16 +49,22 @@
  *
  *   "EBA1", what (1), result (1), the number (2), value 1 (4), value 2 (4), ...
  *
- *   ABOUT   value 1: the firmware's version, 0x00MMmmpp; value 2: what it can do
- *           (EB_CAN_*); then the card's size and what is free of it, in KB (4 each; 0: no
- *           card)
- *   LIST    the clips on the card, from number `offset` on. Value 1: how many there are;
- *           value 2: how many are here. Each: its bytes (4), what it answers to (1, enum
- *           eb_event; 0: none), the length of its name (1) and its name
- *   REMOVE  the clip `name`
- *   WRITE   a piece of the clip `name`, which has `total` bytes: `size` of them, from
- *           `offset` on. The pieces come in order; with the last one the clip is there,
- *           instead of one that had the same name
+ *   ABOUT    value 1: the firmware's version, 0x00MMmmpp; value 2: what it can do
+ *            (EB_CAN_*); 3 and 4: the card's size and what is free of it, in KB (0: no
+ *            card); 5: which build this is, the beginning of its SHA-256 (0: it does not
+ *            know); 6: enum eb_update_state
+ *   LIST     the clips on the card, from number `offset` on. Value 1: how many there are;
+ *            value 2: how many are here. Each: its bytes (4), what it answers to (1, enum
+ *            eb_event; 0: none), the length of its name (1) and its name
+ *   REMOVE   the clip `name`
+ *   WRITE    a piece of the clip `name`, which has `total` bytes: `size` of them, from
+ *            `offset` on. The pieces come in order; with the last one the clip is there,
+ *            instead of one that had the same name
+ *   UPDATE   a piece of a new firmware (update.h), in the same way, with no name. All but the
+ *            last have a multiple of 4 bytes. With the last one the robot checks it, and it
+ *            starts with the next restart
+ *   RESTART  once the host has read this answer the robot goes to rest, leaves the USB and
+ *            restarts
  */
 #ifndef ELECTRONBOT_PROTOCOL_H_
 #define ELECTRONBOT_PROTOCOL_H_
@@ -114,8 +120,8 @@
 #define EB_STATUS_ACCEL_OFF   29
 
 /* Messages, and their answers. */
-#define EB_FIRMWARE_VERSION   0x030100 /* 3.1.0 */
-#define EB_USB_BCD_DEVICE     0x0310
+#define EB_FIRMWARE_VERSION   0x030200 /* 3.2.0, as the file VERSION says */
+#define EB_USB_BCD_DEVICE     0x0320
 #define EB_MESSAGE_MAGIC      "EBM1"
 #define EB_MESSAGE_WHAT_OFF   4
 #define EB_MESSAGE_NUMBER_OFF 6
@@ -143,6 +149,8 @@ enum eb_message {
 	EB_MESSAGE_LIST = 2,
 	EB_MESSAGE_REMOVE = 3,
 	EB_MESSAGE_WRITE = 4,
+	EB_MESSAGE_UPDATE = 5,
+	EB_MESSAGE_RESTART = 6,
 };
 
 enum eb_answer {
@@ -152,10 +160,17 @@ enum eb_answer {
 	EB_ANSWER_NO_CARD = 3,
 	EB_ANSWER_NOT_FOUND = 4,
 	EB_ANSWER_FULL = 5,
-	EB_ANSWER_FAILED = 6,   /* the card did */
+	EB_ANSWER_FAILED = 6,   /* the card did, or the flash */
 };
 
 #define EB_CAN_SHOW_CLIPS     1
+#define EB_CAN_UPDATE         2
+
+enum eb_update_state {
+	EB_UPDATE_NONE = 0,
+	EB_UPDATE_TRIAL = 1,    /* this firmware is new, and nobody has read an answer from it */
+	EB_UPDATE_READY = 2,    /* a new one waits for the next restart */
+};
 
 /* Decoded extra-data block. */
 struct eb_extra_data {

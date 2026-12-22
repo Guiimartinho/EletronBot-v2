@@ -18,9 +18,10 @@ drives a robot that still runs the original firmware.
 | `src/eb_protocol.c` | The wire protocol (plain C, no OS calls) |
 | `src/eb_robot.c` | The robot handle: the frame being prepared, a thread that sends frames |
 | `src/eb_usb.c` | The USB transport, on libusb-1.0 |
+| `src/eb_firmware.c` | What a [firmware file](#a-new-firmware) says of itself |
 | `src/eb_loopback.c` | A robot emulated inside the SDK, for tests and demos without hardware |
 | `src/eb_compat.c` | The original SDK's `AHK_*` functions, for programs written for it |
-| `tools/electronbot-cli.c` | `electronbot-cli`: checks the link to the robot and shows a test pattern |
+| `tools/electronbot-cli.c` | [`electronbot-cli`](#electronbot-cli): checks the link to the robot, looks after its card and updates its firmware |
 | `python/electronbot.py` | The Python binding (ctypes; nothing to compile) |
 | `python/ebclip.py` | Makes [clips](#clips) from pictures, animations and videos |
 | `udev/70-electronbot.rules` | Linux: lets the user open the robot without root |
@@ -184,6 +185,36 @@ with Robot() as bot:
 - They need this project's firmware, 3.1 or later; with an older one, or the original, they return
   `EB_ERR_NOT_SUPPORTED`, and with no card, `EB_ERR_NO_CARD`.
 
+### A new firmware
+
+The robot [changes its own firmware](../../2.Firmware/electronbot-zephyr/README.md#a-new-firmware-over-usb),
+through the cable that it is on. The file is the one that the firmware's build makes for this,
+`zephyr.signed.bin`:
+
+```bash
+electronbot-cli update zephyr.signed.bin
+```
+
+```python
+import electronbot
+
+data = open("zephyr.signed.bin", "rb").read()
+print(electronbot.firmware_version(data))    # 3.3.0
+with electronbot.Robot() as bot:
+    bot.update(data)
+    print(bot.firmware())                    # 3.3.0
+```
+
+- It returns when the robot has restarted and answers with the new one, in about half a minute.
+  Another thread's frames go on until the restart, and wait for the end of it.
+- `EB_ERR_INVALID`: the file is damaged, too large, or for another board, and nothing changed.
+  `EB_ERR_FIRMWARE`: the new one did not work, and the robot is back with the one it had, in about
+  3 minutes. `EB_ERR_TIMEOUT`: the robot did not come back in 4; take the cable out and put it in again.
+- In C: `eb_update()`, and `eb_firmware_file()` for the version in a file. Another thread can ask
+  `eb_send_progress()` how much has gone; from 1 on, the robot is restarting.
+- The robot needs this project's firmware, 3.2 or later, put in it with its bootloader. Otherwise
+  it is `EB_ERR_NOT_SUPPORTED`.
+
 ### Which robot
 
 `eb_connect(bot, where)`, `Robot(where)` and `electronbot-cli --robot where`
@@ -208,6 +239,7 @@ electronbot-cli senses [SECONDS]   what the robot notices, as it happens (30 s b
 electronbot-cli clips              what is on its card
 electronbot-cli send FILE [NAME]   puts a clip there, with its own name or this one
 electronbot-cli remove NAME        and takes one off
+electronbot-cli update FIRMWARE    puts a new firmware in the robot
   --robot WHERE                    as above
   --enable                         motors on, holding every joint at 0 degrees
 ```
@@ -237,6 +269,8 @@ does not answer), 2 when there is no robot, and 3 when the command makes no sens
   late, answers oddly, fails or goes away;
 - `test_robot`: the robot handle against the emulated robot and against
   transports that hold, time out or disconnect;
+- `test_usb`: the USB transport with a stand-in for libusb: which device is the robot, what each
+  failure becomes, and finding the robot again, in the same socket, after it restarts;
 - `test_exports`: the shared library as programs load it, the `AHK_*` functions
   included;
 - `electronbot-cli` against the emulated robot.

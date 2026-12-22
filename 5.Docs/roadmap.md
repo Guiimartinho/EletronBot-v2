@@ -16,10 +16,11 @@ Everything that can be done without the robot is done; no board has been flashed
 | **2 · Zephyr (head)** | [`2.Firmware/electronbot-zephyr`](../2.Firmware/electronbot-zephyr) | Done, tested on emulated hardware and on Renode |
 | **3 · Servos** | [`2.Firmware/servodrive-zephyr`](../2.Firmware/servodrive-zephyr), [`1.Hardware/servodrive-v2`](../1.Hardware/servodrive-v2) | A reference port for a larger MCU, tested in emulation; the STM32F042 board keeps the original firmware |
 
-Two decisions below have changed since:
+Three decisions below have changed since:
 
 - **PC software:** instead of the AHK DLL (Windows only, on libusb-win32), a new host SDK ([`3.Software/electronbot-sdk`](../3.Software/electronbot-sdk), C on libusb-1.0 with a Python binding) drives the robot from Windows, Linux and macOS. It keeps the `AHK_*` calls.
 - **Driver binding:** our head firmware asks Windows for WinUSB itself (Microsoft OS 2.0 descriptors), so it needs no Zadig. The original firmware still does.
+- **Flash and recovery:** the chip's own DFU bootloader does not start on this board (its BOOT0 pin is tied to ground). Instead, the head firmware [updates itself through its USB cable](../2.Firmware/electronbot-zephyr/README.md#a-new-firmware-over-usb), with MCUboot. The ST-Link is needed once.
 
 ---
 

@@ -27,6 +27,7 @@
 #include "sensors.h"
 #include "solo.h"
 #include "stream.h"
+#include "update.h"
 #include "usb_link.h"
 #include "watchdog.h"
 
@@ -49,6 +50,7 @@ struct stream {
 	bool status_pending;  /* a status packet is queued and not read yet */
 	bool asked;           /* the host waits for an answer */
 	bool answer_pending;  /* which is queued, after the status if there is one */
+	bool leaving;         /* to a restart: it listens to no program any more */
 };
 
 static struct stream s;
@@ -233,6 +235,20 @@ static void on_answer(void)
 	}
 }
 
+/* The host has read an answer. */
+static void on_answered(void)
+{
+	if (!eb_messages_answered()) {
+		send_status();
+		return;
+	}
+	/* To a restart. The servos would hold their joints meanwhile: first they let go. */
+	eb_link_leave();
+	s.configured = false;
+	eb_robot_host_gone(s.robot);
+	s.leaving = true;
+}
+
 static void on_event(const struct eb_link_event *ev)
 {
 	switch (ev->type) {
@@ -254,7 +270,9 @@ static void on_event(const struct eb_link_event *ev)
 			s.status_pending = false;
 		} else if (s.answer_pending) {
 			s.answer_pending = false;
-			send_status();
+			if (ev->err == 0) {
+				on_answered();
+			}
 		}
 		break;
 	case EB_LINK_CHUNK:
@@ -293,11 +311,16 @@ void eb_stream_run(struct eb_robot *robot)
 			/* A card may take its time to write: the host is not to blame. */
 			eb_robot_host_waits(robot);
 		}
+		if (s.leaving && (!robot->enabled || !IS_ENABLED(CONFIG_EB_SAFETY))) {
+			eb_update_restart();
+		}
 		wait = MIN(eb_robot_tick(robot), (uint32_t)MAX(quiet, 0));
 		wait = MIN(wait, solo_tick());
 		eb_watchdog_feed();
 		if (eb_link_wait_event(&ev, K_MSEC(wait)) == 0) {
-			on_event(&ev);
+			if (!s.leaving) {
+				on_event(&ev);
+			}
 			last = k_uptime_get();
 		} else if (k_uptime_get() - last >= CONFIG_EB_RESYNC_TIMEOUT_MS) {
 			on_quiet();

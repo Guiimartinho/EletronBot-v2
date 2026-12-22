@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ebstudio import clips, link, sdk
+from ebstudio import clips, sdk
 from ebstudio.engine import CLIP_SECONDS, Engine
 from ebstudio.faces import Face
-from ebstudio.link import CardError, PythonLink
+from ebstudio.link import Refused, PythonLink
 from ebstudio.reflexes import REFLEXES
 
 ebclip = sdk.module("ebclip")
@@ -25,16 +25,6 @@ def gif(colors, ms=100):
     out = io.BytesIO()
     pictures[0].save(out, "GIF", save_all=True, append_images=pictures[1:], duration=ms)
     return out.getvalue()
-
-
-@pytest.fixture
-def robot():
-    """The one the SDK emulates."""
-    if link.sdk_library() is None:
-        pytest.skip("the SDK library is not built")
-    robot = link.SdkLink("loopback")
-    yield robot
-    robot.close()
 
 
 # ------------------------------------------------------------------ names
@@ -141,10 +131,10 @@ def test_the_card(bench):
     assert not bench.run(CLIP_SECONDS)["picture"]
     engine.forget("wave.ebc")
     assert [c["name"] for c in engine.card()["clips"]] == ["my wave.ebc"]
-    with pytest.raises(CardError, match="no such clip"):
+    with pytest.raises(Refused, match="no such clip"):
         engine.forget("wave.ebc")
     bench.link.card = lambda: {"size": 8, "free": 0}
-    with pytest.raises(CardError) as e:
+    with pytest.raises(Refused) as e:
         engine.keep(clip, None, "")
     assert e.value.note == "card_full" and engine.sending() is None
 
@@ -178,11 +168,11 @@ def test_with_no_card_or_no_robot(new_bench, robot, monkeypatch):
     def broken(*args):
         raise electronbot.RobotError(electronbot.ERR_CARD, "the card does not answer")
     monkeypatch.setattr(robot.bot, "card", broken)
-    with pytest.raises(CardError, match="does not answer"):
+    with pytest.raises(Refused, match="does not answer"):
         engine.card()
     engine.link = None
     assert engine.card()["note"] == "no_robot" and engine.sending() is None
-    with pytest.raises(CardError, match="no robot"):
+    with pytest.raises(Refused, match="no robot"):
         engine.keep(b"", None, "")
 
 
@@ -213,7 +203,7 @@ def test_closing_ends_what_was_on_its_way(robot):
         try:
             while True:
                 robot.send_clip("large.ebc", clip)
-        except CardError as e:
+        except Refused as e:
             ended.append(e)
     sender = threading.Thread(target=send, daemon=True)
     sender.start()
@@ -222,7 +212,7 @@ def test_closing_ends_what_was_on_its_way(robot):
     sender.join(10)
     assert len(ended) == 1 and not robot.talking
     assert robot.sending is None
-    with pytest.raises(CardError):
+    with pytest.raises(Refused):
         robot.card()
     robot.close()                       # once more does no harm
 

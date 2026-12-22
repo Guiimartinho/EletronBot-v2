@@ -39,6 +39,9 @@ int eb_link_init(void);
 /* Next event, or -EAGAIN after `timeout`. */
 int eb_link_wait_event(struct eb_link_event *ev, k_timeout_t timeout);
 
+/* Leave the bus, as if the cable were unplugged. */
+void eb_link_leave(void);
+
 /* Queue a status packet, or an answer, on the bulk IN endpoint. */
 int eb_link_send(const uint8_t *data, size_t len);
 

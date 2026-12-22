@@ -36,7 +36,7 @@ The original leaves the last 7 of those 32 bytes at zero, in both directions. Th
 | 28 | 0 | Bits 0 to 3: the last [thing it noticed](#what-it-notices); 0: nothing yet. Bits 4 to 7: one more with each, from 15 back to 0 |
 | 29 to 31 | 0 | The acceleration forwards, to its left and up: signed, in 1/64 g. Standing still it is 0, 0, 64 |
 
-Between two frames a program may also send a **message**: which firmware is this, which clips are [on the card](#on-its-own), add this one, remove that one. The original firmware does not know them; a robot whose `bcdDevice` is 3.10 or later does. [`src/protocol.h`](src/protocol.h) describes them, and the host SDK sends them.
+Between two frames a program may also send a **message**: which firmware is this, which clips are [on the card](#on-its-own), add this one, remove that one, here is [another firmware](#a-new-firmware-over-usb). The original firmware does not know them; a robot whose `bcdDevice` is 3.10 or later does. [`src/protocol.h`](src/protocol.h) describes them, and the host SDK sends them.
 
 ## USB
 
@@ -52,7 +52,7 @@ This firmware keeps what the programs use and drops the serial port:
 | Device class | CDC (0x02) | Given by the interface (0x00) |
 | Interfaces | 0: CDC control, interrupt endpoint 0x82; 1: CDC data, bulk 0x01 and 0x81 | 0: vendor specific (0xFF), bulk 0x01 and 0x81 |
 | bcdUSB, BOS descriptor | 2.00, none | 2.01, with Microsoft OS 2.0 descriptors |
-| bcdDevice | 2.00 | 3.10 |
+| bcdDevice | 2.00 | 3.20 |
 
 The Microsoft OS 2.0 descriptors ask Windows (8.1 and later) for WinUSB and give the robot the device interface GUID `{DF142955-4F48-4B70-8F65-8BAA37DDA6D3}`, which libusb opens it by. On Linux and macOS no driver takes a vendor-specific interface, so the program that opens the robot gets it. The original tools still find their interface and endpoints; they need the libusb-win32 driver, bound with Zadig, as before.
 
@@ -103,6 +103,29 @@ The first frame of a program takes its place. It comes back when [the program is
 - The card can be put in or taken out at any time. The robot looks for one every 20 s, and when a program asks.
 - A clip that does not get there whole leaves the card as it was.
 
+## A new firmware over USB
+
+To change the original's firmware takes a programmer, wired to the board in the head. This one changes through its USB cable (`CONFIG_EB_UPDATE`), from [the Studio](../../3.Software/studio/README.md#use) or with [the host SDK](../../3.Software/electronbot-sdk/README.md#a-new-firmware) (`electronbot-cli update`), in about half a minute:
+
+1. The robot writes the file in the half of its flash that is not running, as it arrives.
+2. It checks that all of it is there and undamaged (its SHA-256), and that it is for this board.
+3. It lets go of its joints and restarts. The bootloader, [MCUboot](https://docs.mcuboot.com/), swaps the two firmwares and starts the new one.
+
+It is made so that the robot always has a firmware that works:
+
+- **The cable or the power goes away.** While the file arrives, the robot keeps the firmware it has. While the bootloader swaps them, it goes on where it was when the power is back.
+- **The new firmware does not work.** It is on trial until a program on the PC has read an answer from it: then the next update can come too. The SDK reads one as soon as the robot is back. If nobody does in 2 minutes (`CONFIG_EB_TRIAL_S`), or if it hangs before that, the robot restarts and the bootloader puts the old one back.
+
+It takes any firmware that was built for this board, with no signature: whoever has the robot may put their own in it. [`src/protocol.h`](src/protocol.h) has the messages.
+
+| Flash | What is there |
+|---|---|
+| 0x08000000, 64 KB | The bootloader |
+| 0x08020000, 384 KB | The firmware that runs, of up to 256 KB |
+| 0x08080000, 512 KB | The next one while it arrives, and later the one there was before |
+
+The bootloader itself goes in with a programmer, [once](#build).
+
 ## Source map
 
 | File | Role |
@@ -122,11 +145,15 @@ The first frame of a program takes its place. It comes back when [the program is
 | `src/solo.h/.c` | Has that face, or a clip, on the display while no program sends frames |
 | `src/clip.h/.c` | Reads a clip, in pieces of any size |
 | `src/card.h/.c` | The microSD card: reads its clips, adds and removes them |
+| `src/card_driver.c` | What ST's driver of the card lacks when the robot is busy, or when the card is taken out |
 | `src/messages.h/.c` | Answers a program's messages, in a thread of its own: a card may take its time |
+| `src/update.h/.c` | [A new firmware](#a-new-firmware-over-usb): writes it to the flash, checks it, and ends its trial |
 | `src/watchdog.h/.c` | The chip's independent watchdog |
 | `src/shell.c` | Debug shell on USART1 (`eb ...`) |
 | `src/main.c` | Boot order of the original |
-| `boards/electronbot/electronbot_f405/` | The board (Zephyr hardware model v2) |
+| `sysbuild.conf`, `sysbuild/` | The bootloader that is built with it |
+| `VERSION` | This firmware's version |
+| `boards/electronbot/electronbot_f405/` | The board (Zephyr hardware model v2), and the places in its flash |
 | `dts/bindings/` | The GC9A01 panel binding (`electronbot,gc9a01-panel`) |
 
 ## Board
@@ -159,39 +186,50 @@ The wire behaviour is the same, and so is what the programs see on USB ([USB](#u
    - `eb servo get|set|enable|config <joint> ...` drives one joint, including setting a new I2C ID and gains;
    - `eb lcd fill <rrggbb>` fills the LCD, and `eb face <name>` shows an expression;
    - `eb card` shows what is on the microSD card, `eb card <event>` one of its clips, and `eb card test` writes a file, reads it back and says how fast the card is;
+   - `eb update` shows which firmware runs and whether it is on trial, and `eb restart` restarts the chip;
    - `eb watchdog` stops feeding the watchdog, to see it restart the chip.
 
 The DMA overlap matches the original: while one buffer goes to the LCD, the next chunk arrives in the other.
 
 ## Build
 
-You need `west` and the Zephyr SDK (only the ARM toolchain). This repository is not a Zephyr workspace by itself: the manifest [`west.yml`](west.yml) brings Zephyr v4.5.1, CMSIS and the STM32 HAL next to the app.
+You need `west` and the Zephyr SDK (only the ARM toolchain). This repository is not a Zephyr workspace by itself: the manifest [`west.yml`](west.yml) brings Zephyr v4.5.1, CMSIS, the STM32 HAL and MCUboot next to the app.
 
 ```bash
 pip install west
 west init -l 2.Firmware/electronbot-zephyr     # the workspace is 2.Firmware/
 cd 2.Firmware
 west update --narrow -o=--depth=1
-west build -b electronbot_f405 electronbot-zephyr
-west flash                                     # ST-Link (OpenOCD), or --runner stm32cubeprogrammer
+west packages pip --install                    # what the build itself needs
+west build --sysbuild -b electronbot_f405 electronbot-zephyr
 ```
 
-The CI does the same in a container: see [`6.Tests/ci`](../../6.Tests/ci).
+`--sysbuild` builds the bootloader too. In `build/`:
+
+| File | What it is for |
+|---|---|
+| `electronbot-zephyr/zephyr/zephyr.signed.bin` | [Updating a robot over USB](#a-new-firmware-over-usb): `electronbot-cli update` |
+| `merged_electronbot_f405_stm32f405xx.hex` | A robot that has no bootloader yet: both of them, for a programmer. [The setup guide](../../6.Tests/bring-up/SETUP.md#1-put-the-firmware-in) has the command |
+
+`west flash` writes both too, with an ST-Link (OpenOCD, or `--runner stm32cubeprogrammer`). Without `--sysbuild` the firmware is alone in the flash, and only a programmer changes it.
+
+The CI does the same in a container, and its report has the two files: see [`6.Tests/ci`](../../6.Tests/ci).
 
 ## Tests
 
 | Level | What | How |
 |---|---|---|
 | Reference | The original's descriptors, LCD init table and protocol layout, as read from its sources | `python -m pytest 2.Firmware/electronbot-zephyr/tests` |
-| Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 25 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK, its own face before, between and after programs, messages between the frames, and a clip that goes to the card. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
+| Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 27 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK, its own face before, between and after programs, messages between the frames, a clip that goes to the card, and a new firmware with the restart after it. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
 | Emulated servos | [`tests/safety`](tests/safety), on `native_sim`. The joint code against six emulated ServoDrives that can be anywhere, get stuck or be missing. 16 cases: random set-points, nothing jumps, arms, one frame only, the program gone and back, blocked joints, the motors off, a restart. | The same command |
 | Emulated sensors | [`tests/senses`](tests/senses), on `native_sim`. A simulated robot that stands on a table where somebody types and knocks, dances, is lifted, carried, shaken and put down; and Zephyr's own drivers reading an emulated PAJ7620U2 and MPU6050. 14 cases: no false alarms, hundreds of lifts and shakes, one gesture told from another, its own arms and waist, a sensor that is missing or stops answering, the servos on the same bus. | The same command |
 | Its own face | [`tests/life`](tests/life), on `native_sim`. The drawing against the Studio's own, and hours of what the robot does with nobody there: 12 cases. The expressions are saved as an image. | The same command |
 | Emulated card | [`tests/card`](tests/card), on `native_sim`. A card that a computer wrote ([`make_card.py`](tests/card/make_card.py)), with clips made by the converter. 26 cases: every pixel of them on the emulated display, damaged files, a slow card, one that is pulled out, one that is full; and clips that come from the PC, are replaced, and are removed. | The same command |
-| Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus, shows its face and answers on the shell; and the watchdog restarts it when it is stuck. With the same card in its SDIO, it shows a clip, writes a file and reads it back. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot`, and `card.robot` with `--variable CARD:<card.img>` too |
+| Emulated flash | [`tests/update`](tests/update), on `native_sim`. Firmware files from MCUboot's own tool ([`make_firmware.py`](tests/update/make_firmware.py)), and a flash whose sectors can fail. 15 cases: pieces of any size and out of order, one bit wrong anywhere, half a file, one for another board, the largest, sizes that lie, the trial and its end. | The same command |
+| Emulated MCU | [`tests/renode`](tests/renode): the bootloader and the firmware for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus, shows its face and answers on the shell; and the watchdog restarts it when it is stuck. With the same card in its SDIO, it shows a clip, writes a file and reads it back, also when the data comes at the worst moment, and goes on when the card is taken out while it writes. The real bootloader swaps two firmwares, goes on with it after the power went away, and undoes one that hangs. | `renode-test --variable HEX:<merged.hex> tests/renode/head.robot`; `card.robot` with `--variable CARD:<card.img>` too, and `update.robot` with `--variable UPDATES:<folder>` |
 
 The CI runs all of them, with coverage of the firmware sources.
 
 ## Hardware acceptance
 
-The test that remains, on the real head: Windows 10 installs WinUSB by itself, and the host software drives this firmware as it drives the original: `electronbot-cli` and `check_robot.py`, the webcam app ([`3.Software/webcam-follow`](../../3.Software/webcam-follow)), and the original `Sample.exe` (with libusb-win32 bound by Zadig). See [`6.Tests/bring-up`](../../6.Tests/bring-up).
+The test that remains, on the real head: Windows 10 installs WinUSB by itself, and the host software drives this firmware as it drives the original: `electronbot-cli` and `check_robot.py`, the webcam app ([`3.Software/webcam-follow`](../../3.Software/webcam-follow)), and the original `Sample.exe` (with libusb-win32 bound by Zadig). Then another build of this firmware goes in over USB. See [`6.Tests/bring-up`](../../6.Tests/bring-up).

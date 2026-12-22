@@ -101,7 +101,8 @@ def test_the_pages_words():
     assert len(asked) > 40 and asked <= keys[0]
     assert set(LOOKS) <= keys[0]
     assert {m.name for m, own in Library().all()} | set(REFLEXES) <= keys[0]
-    assert {"no_card", "card_full", "old_firmware", "no_robot"} <= keys[0]          # CardError's notes
+    assert {"no_card", "card_full", "old_firmware", "no_robot", "not_firmware", "no_bootloader", "went_back",
+            "not_back"} <= keys[0]                                                  # Refused's notes
     ids = set(re.findall(r'id="([\w-]+)"', html))
     assert set(re.findall(r"\$\('([\w-]+)'\)", script)) <= ids
     for app in APPS.values():
@@ -351,6 +352,8 @@ def test_another_device_needs_the_key(tmp_path):
         for command, args in (("app", {"name": "mimic", "on": True}), ("door", {"on": False}), ("door", {"on": True})):
             r = await client.post(f"/api/{command}", headers=with_key, json=args)
             assert r.status == 400 and "own computer" in (await r.json())["error"]
+        r = await client.post("/api/firmware", headers=with_key, data=b"mine")      # nor puts a program in the robot
+        assert r.status == 400 and "own computer" in (await r.json())["error"]
         assert (await client.get("/api/door.svg", headers=with_key)).status == 404
         away = await (await client.get("/api/state", headers=with_key)).json()
         assert away["here"] is False and away["door"] == "" and away["apps"] == {}

@@ -57,6 +57,11 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
   notices. *What it shows now* keeps an expression, or the picture on the display. It needs
   [firmware 3.1](../../2.Firmware/electronbot-zephyr/README.md#on-its-own), and videos need
   `pip install opencv-python`; what it takes of a video is its first 50 seconds, without the sound.
+- **A new firmware for the robot**, through the cable that it is on: click on *Robot on USB*, at the
+  top of the page, and then on *Update the firmware…*. It takes about half a minute, and if the new
+  one does not work the robot goes back to the one it had. The file is the `.bin` of the CI's report, or
+  [your own build's](../../2.Firmware/electronbot-zephyr/README.md#build). It needs firmware 3.2,
+  [put in with its bootloader](../../6.Tests/bring-up/SETUP.md#1-put-the-firmware-in).
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
 
@@ -68,7 +73,7 @@ at it, on the same Wi-Fi network: the same page opens there, and a finger moves 
 - The code has the Studio's address and a key: whoever has them moves the robot. Turning it off
   puts everyone out, and the next code has another key.
 - Other devices do all that this page does, except turning on the modes that are programs, because
-  some use the camera or the microphone, and letting others in.
+  some use the camera or the microphone, changing the robot's firmware, and letting others in.
 - Windows may ask whether Python can use the network: allow it on private networks.
 - The connection is not encrypted. Use it on a network that you trust.
 
@@ -115,8 +120,8 @@ curl -X POST http://127.0.0.1:8023/api/play -d '{"name": "wave"}'
 curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
 ```
 
-- `GET /api/state` has the joints (and what is wrong with them, in `trouble`), the expression, the move, the connection, and
-  what the robot noticed, in `senses`: the last `event`, a `count` that changes with each, whether it is `held` in somebody's
+- `GET /api/state` has the joints (and what is wrong with them, in `trouble`), the expression, the move, the connection,
+  the robot's `firmware` (in `robot`; empty with the original one), and what the robot noticed, in `senses`: the last `event`, a `count` that changes with each, whether it is `held` in somebody's
   hands, and its `accel`eration (forwards, to its left, up, in g). `GET /api/face.png` is
   what is on the display; `GET /api/info`, the joints, the expressions and the moves there are.
 - `GET`, `PUT` and `DELETE /api/moves/NAME` read, save and delete a move.
@@ -126,6 +131,9 @@ curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
   [clip](../electronbot-sdk/README.md#clips) as the body, puts one there; with no body, what the display shows. Without
   `event`, it is for now and then. It answers with the clip's `name`, for `DELETE /api/clips/NAME`; meanwhile, `clip` in the state
   goes from 0 to 1.
+- `POST /api/firmware`, with the firmware's file as the body, updates the robot and answers when it is back, with the
+  `version` it has then. Only from this computer. Meanwhile, `update` in the state is `{"version", "sent"}`: the one that is on
+  its way, and how much has gone, from 0 to 1; at 1, the robot is restarting.
 - The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
   the same commands: `{"do": "joints", "body": 30}`; with an `"id"`, it answers. It also says when the `moves`
   or the `clips` change.

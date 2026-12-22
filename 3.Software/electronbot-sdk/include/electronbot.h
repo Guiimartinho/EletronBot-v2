@@ -82,6 +82,7 @@ enum eb_result {
 	EB_ERR_NO_CLIP = -13,       /* the card has no such clip */
 	EB_ERR_CARD_FULL = -14,
 	EB_ERR_CARD = -15,          /* the card failed */
+	EB_ERR_FIRMWARE = -16,      /* the robot kept the firmware it had */
 };
 
 typedef struct eb_robot eb_robot;
@@ -109,8 +110,8 @@ EB_API void eb_free(eb_robot *bot);
 EB_API int eb_connect(eb_robot *bot, const char *where);
 
 /* Wait for the frame in flight and close the robot. EB_ERR_NOT_CONNECTED
- * if nothing was open. Another thread's eb_send_clip() ends here, with that
- * error too, and the card stays as it was. */
+ * if nothing was open. Another thread's eb_send_clip() or eb_update() ends
+ * here, with that error too, and the card stays as it was. */
 EB_API int eb_disconnect(eb_robot *bot);
 
 /* 1 while the robot is open and answering, else 0. */
@@ -218,11 +219,30 @@ EB_API int eb_list_clips(eb_robot *bot, struct eb_clip *clips, int room);
  * characters. */
 EB_API int eb_send_clip(eb_robot *bot, const char *name, const uint8_t *data, size_t size);
 
-/* For another thread, while eb_send_clip() is at it: how much of the clip has
- * gone, from 0 to 1. Negative when none is being sent. */
+/* For another thread, while eb_send_clip() or eb_update() is at it: how much of
+ * the file has gone, from 0 to 1. Negative when none is being sent. */
 EB_API float eb_send_progress(eb_robot *bot);
 
 EB_API int eb_remove_clip(eb_robot *bot, const char *name);
+
+/*
+ * Put a new firmware in the robot: the bytes of the file that its build makes for
+ * this, zephyr.signed.bin. It returns when the robot runs the new one, in half a
+ * minute or so. Another thread's frames go on until the robot restarts, and then
+ * they wait. The robot needs this project's firmware, 3.2 or later, put there
+ * with its bootloader.
+ *
+ * The robot always keeps a firmware that works: if the file is damaged, or for
+ * another board, it does not use it (EB_ERR_INVALID); if the cable comes off, it goes on with
+ * the firmware it has; and if the new one does not work, it goes back to the old
+ * one by itself, in about 3 minutes (EB_ERR_FIRMWARE). EB_ERR_TIMEOUT: it did not
+ * come back in time. A robot that has that firmware already is left as it is.
+ */
+EB_API int eb_update(eb_robot *bot, const uint8_t *data, size_t size);
+
+/* The version of the firmware in such a file. Each pointer may be NULL.
+ * EB_ERR_INVALID: it is not one. */
+EB_API int eb_firmware_file(const uint8_t *data, size_t size, int *major, int *minor, int *patch);
 
 /* Raw access to the 32-byte block sent with the frames: copies `len`
  * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24,

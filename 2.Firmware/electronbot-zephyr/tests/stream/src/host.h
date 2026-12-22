@@ -6,6 +6,7 @@
 #ifndef HOST_H_
 #define HOST_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,6 +15,7 @@
 
 int host_init(void);
 struct usb_device *host_wait_device(k_timeout_t timeout);
+bool host_has_device(void);
 
 int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 			uint8_t *out, size_t size, size_t *len);

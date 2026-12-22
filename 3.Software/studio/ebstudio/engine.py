@@ -22,7 +22,7 @@ from PIL import Image, ImageOps, ImageSequence
 from . import clips, joints
 from .cards import Card, card
 from .faces import LOOKS, SIZE, Face, color_of
-from .link import CardError, LinkError, open_link
+from .link import LinkError, Refused, open_link
 from .moves import Move, from_recording
 from .reflexes import HELD, REFLEXES, Reflex, falling
 
@@ -102,6 +102,7 @@ class Engine:
         self.asked: str | None = self.wanted    # the robot to open at the next tick
         self.retry_at = 0.0
         self.motors = False
+        self.updating = ""                      # the version of the firmware that is going to the robot
 
         self.mover = joints.Mover()
         self.target = dict.fromkeys(joints.NAMES, 0.0)
@@ -170,7 +171,7 @@ class Engine:
                         break
                     self.link.send(self.image, self.mover.step(rest, 1 / FPS), True)
                     time.sleep(1 / FPS)
-            for _ in range(2):
+            for _ in range(0 if self.updating else 2):          # it rests then, and goes on by itself
                 self.link.send(np.zeros_like(self.image), self.mover.at, False)
         except LinkError:
             pass
@@ -186,7 +187,7 @@ class Engine:
         with self.lock:
             pose = self.mover.step(*self._goal(dt))
             self.image = self._draw(now)
-            image, motors, link = self.image, self.motors, self.link
+            image, motors, link = self.image, self.motors, None if self.updating else self.link
         measured = None
         if link is not None:
             try:
@@ -282,6 +283,8 @@ class Engine:
             self.passing = None
         held = self.reacts and self.senses is not None and self.senses["held"]
         name = self.expression
+        if self.updating:                   # as the robot shows by itself
+            name = "asleep"
         if self.playing is not None:
             name = self.playing.move.face(self.playing.t) or name
         if held and name == "neutral":      # nobody chose another
@@ -326,7 +329,7 @@ class Engine:
 
     def set_motors(self, on: bool) -> None:
         with self.lock:
-            on = bool(on) and self.link is not None
+            on = bool(on) and self.link is not None and not self.updating
             if on and not self.motors:
                 # Start from where the joints are, and stay there until told to go.
                 self.mover.jump(self.measured)
@@ -401,13 +404,13 @@ class Engine:
         with self.lock:
             self.picture = None
 
-    # ------------------------------------------------- the card in its head
+    # -------------------------------- the card in its head, and its firmware
 
     def _robot(self):
         """The robot, to talk with it of its card. That may take seconds: the frames go on."""
         with self.lock:
             if self.link is None:
-                raise CardError("there is no robot", "no_robot")
+                raise Refused("there is no robot", "no_robot")
             return self.link
 
     def card(self) -> dict:
@@ -416,7 +419,7 @@ class Engine:
         try:
             robot = self._robot()
             return {"card": robot.card(), "clips": robot.clips(), "note": ""}
-        except CardError as e:
+        except Refused as e:
             if not e.note:
                 raise
             return {"card": None, "clips": [], "note": e.note}
@@ -435,13 +438,33 @@ class Engine:
         return name
 
     def sending(self) -> float | None:
-        """How much of the clip that keep() is sending has gone, 0 to 1."""
+        """How much of what keep() or update() is sending has gone, 0 to 1."""
         link = self.link
         return None if link is None else link.sending
 
     def forget(self, name: str) -> None:
         """Take a clip off the card."""
         self._robot().remove_clip(name)
+
+    def update(self, data: bytes) -> str:
+        """Put a new firmware in the robot, from the bytes of its file; the version that it runs
+        then. It takes half a minute or so, and the robot gets no frames meanwhile: it goes to
+        rest, and restarts."""
+        robot = self._robot()
+        version = robot.firmware_in(data)
+        with self.lock:
+            if self.updating:
+                raise Refused("the robot is being updated")
+            self.updating, self.playing, self.motors = version, None, False
+        log.info("the robot's firmware: %s, and now %s", robot.firmware, version)
+        try:
+            robot.update(data)
+            return robot.firmware
+        finally:
+            with self.lock:
+                self.updating = ""
+                if self.link is robot:      # and as when it was connected
+                    self.motors = robot.emulated
 
     def showing(self) -> bytes:
         """What the display shows now, to keep it: the file of a picture, or else a clip."""
@@ -510,7 +533,7 @@ class Engine:
             return {
                 "robot": {"connected": link is not None, "where": link.where if link else self.wanted,
                           "emulated": bool(link and link.emulated), "detail": link.detail if link else "",
-                          "error": self.error},
+                          "firmware": link.firmware if link else "", "error": self.error},
                 "motors": self.motors,
                 "fps": round((len(self.times) - 1) / span, 1) if span > 0 else 0.0,
                 "target": _rounded(joints.safe(self.target if p is None else {**self.target, **p.move.pose(p.t)})),

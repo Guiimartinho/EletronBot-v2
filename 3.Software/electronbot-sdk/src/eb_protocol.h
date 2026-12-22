@@ -77,6 +77,17 @@ enum eb_message_kind {
 	EB_MESSAGE_LIST = 2,
 	EB_MESSAGE_REMOVE = 3,
 	EB_MESSAGE_WRITE = 4,
+	EB_MESSAGE_UPDATE = 5,
+	EB_MESSAGE_RESTART = 6,
+};
+
+/* In the answer to ABOUT: value 2 (among others), and value 6. */
+#define EB_CAN_UPDATE         2
+
+enum eb_update_state {
+	EB_UPDATE_NONE = 0,
+	EB_UPDATE_TRIAL = 1,     /* its firmware is new, and nobody has read an answer from it */
+	EB_UPDATE_READY = 2,     /* a new one waits for the next restart */
 };
 
 enum eb_answer_result {
@@ -110,6 +121,8 @@ struct eb_answer {
  *          how many arrived
  *   write  one bulk OUT transfer on 0x01 of all `len` bytes
  *   close  release the robot; `ctx` is not used after
+ *   reopen after the robot restarted: find it again, and its new `release`.
+ *          An error: it is not back yet. NULL: this transport cannot
  * `release` is the robot's bcdDevice, 0 if there is none.
  */
 struct eb_transport {
@@ -119,6 +132,7 @@ struct eb_transport {
 	void (*close)(void *ctx);
 	void *ctx;
 	unsigned int release;
+	int (*reopen)(void *ctx, unsigned int *release);
 };
 
 struct eb_timing {
@@ -127,12 +141,16 @@ struct eb_timing {
 	unsigned int write_timeout_ms;   /* one write */
 	unsigned int answer_timeout_ms;  /* one read of an answer */
 	unsigned int answer_attempts;
+	unsigned int restart_look_ms;    /* between two looks for a robot that restarts */
+	unsigned int restart_limit_ms;   /* until it has to be back */
 };
 
 /* The original SDK read the status with 100 ms timeouts, forever; here it
  * gives up after 2 s, so a robot that went quiet does not hang the program.
- * An answer may have to wait for a slow card. */
-#define EB_TIMING_DEFAULT { 100, 20, 1000, 1000, 10 }
+ * An answer may have to wait for a slow card, or for the robot's flash. A robot
+ * that restarts with a new firmware takes 20 s or so; if that one does not
+ * work, it is back with the old one in about 3 minutes. */
+#define EB_TIMING_DEFAULT { 100, 20, 1000, 1000, 10, 300, 240000 }
 
 /* Send chunk `chunk` (0 to 3) of `frame` with `extra`. `status` gets the
  * status block read before it. */

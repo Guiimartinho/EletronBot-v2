@@ -411,6 +411,15 @@ int eb_link_init(void)
 	return ret;
 }
 
+void eb_link_leave(void)
+{
+	int ret = usbd_disable(&eb_usbd);
+
+	if (ret != 0) {
+		LOG_ERR("cannot leave the bus (%d)", ret);
+	}
+}
+
 int eb_link_wait_event(struct eb_link_event *ev, k_timeout_t timeout)
 {
 	return k_msgq_get(&eb_link_events, ev, timeout);

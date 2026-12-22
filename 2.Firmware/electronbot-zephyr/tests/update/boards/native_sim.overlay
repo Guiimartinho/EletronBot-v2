@@ -1,0 +1,26 @@
+/* The board's flash from the first firmware on: the same places, sectors and words
+ * (boards/electronbot/electronbot_f405/electronbot_f405.dts). */
+/delete-node/ &boot_partition;
+/delete-node/ &slot0_partition;
+/delete-node/ &slot1_partition;
+/delete-node/ &scratch_partition;
+/delete-node/ &storage_partition;
+
+&flash0 {
+	erase-block-size = <DT_SIZE_K(128)>;
+	write-block-size = <4>;
+
+	partitions {
+		slot0_partition: partition@20000 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-0";
+			reg = <0x20000 DT_SIZE_K(384)>;
+		};
+
+		slot1_partition: partition@80000 {
+			compatible = "zephyr,mapped-partition";
+			label = "image-1";
+			reg = <0x80000 DT_SIZE_K(512)>;
+		};
+	};
+};

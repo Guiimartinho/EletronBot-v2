@@ -41,6 +41,7 @@ Thumbs.db
 /2.Firmware/.west/
 /2.Firmware/zephyr/
 /2.Firmware/modules/
+/2.Firmware/bootloader/
 /2.Firmware/**/build/
 /2.Firmware/**/twister-out*/
 

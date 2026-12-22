@@ -14,3 +14,4 @@ tests:
     extra_configs:
       - CONFIG_EB_SAFETY=n
       - CONFIG_EB_LIFE=n
+      - CONFIG_EB_UPDATE=n

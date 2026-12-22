@@ -1,5 +1,5 @@
-"""Shared setup for the Studio's tests: its package on the path, and an engine whose clock
-the test moves by hand."""
+"""Shared setup for the Studio's tests: its package on the path, an engine whose clock the
+test moves by hand, and the robot that the SDK emulates."""
 import sys
 from pathlib import Path
 
@@ -10,7 +10,7 @@ if str(STUDIO) not in sys.path:
     sys.path.insert(0, str(STUDIO))
 
 from ebstudio.engine import FPS, Engine  # noqa: E402
-from ebstudio.link import PythonLink  # noqa: E402
+from ebstudio.link import PythonLink, SdkLink, sdk_library  # noqa: E402
 
 
 class Bench:
@@ -37,3 +37,13 @@ def bench():
 @pytest.fixture
 def new_bench():
     return Bench
+
+
+@pytest.fixture
+def robot():
+    """The one the SDK emulates."""
+    if sdk_library() is None:
+        pytest.skip("the SDK library is not built")
+    robot = SdkLink("loopback")
+    yield robot
+    robot.close()
