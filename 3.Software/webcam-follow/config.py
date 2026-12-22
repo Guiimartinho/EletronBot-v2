@@ -8,12 +8,14 @@ from dataclasses import dataclass
 
 @dataclass
 class Config:
-    # --- DLL / connection ---
-    # Folder containing ElectronBotSDK-LowLevel.dll + USBInterface.dll +
-    # opencv_world*.dll + libusb0.dll (all x64: use a 64-bit Python).
-    # Defaults to the bundled AHK SDK build; relative to this folder.
-    dll_dir: str = "../../legacy/3.Software/_Tools/AHK-ExpansionPack/ElectronBotSDK"
-    dll_name: str = "ElectronBotSDK-LowLevel.dll"
+    # --- robot ---
+    # Which robot: "usb" (the first on USB), "usb:VVVV:PPPP", or "loopback"
+    # (a robot emulated inside the SDK). Empty: $ELECTRONBOT_ROBOT, or else "usb".
+    robot: str = ""
+    # The host SDK's library (electronbot.dll, libelectronbot.so) or its folder.
+    # Empty: $ELECTRONBOT_SDK, or else the SDK's build folder
+    # (../electronbot-sdk/build), or else the system's library path.
+    sdk_library: str = ""
 
     # --- camera ---
     cam_index: int = 0          # robot's UVC camera (may not be 0; see README)

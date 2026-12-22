@@ -113,8 +113,9 @@ def test_command_line_errors(monkeypatch, capsys, tmp_path, any_detector):
     assert main.main(["--sim", "--no-vcam", "--detector", "yunet"]) == 1
     assert "fetch.py" in capsys.readouterr().out
 
-    assert main.main(["--no-vcam", "--dll-dir", str(tmp_path / "nowhere")]) == 1
-    assert "DLL dir not found" in capsys.readouterr().out
+    assert main.main(["--no-vcam", "--sdk", str(tmp_path / "nowhere")]) == 1
+    out = capsys.readouterr().out
+    assert "SDK library" in out and "not found" in out
 
     assert main.main(["--no-robot", "--no-vcam", "--source", str(tmp_path / "none%02d.png")]) == 1
     assert "Could not open" in capsys.readouterr().out

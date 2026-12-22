@@ -8,6 +8,7 @@ Examples:
   python main.py                   # full run against the robot
   python main.py --no-robot        # vision + virtual cam only (no hardware)
   python main.py --sim --preview --no-vcam   # emulated robot, camera and person
+  python main.py --robot loopback  # the robot the SDK emulates, a real camera
   python main.py --preview         # also show a local debug window
   python main.py --detector yunet  # YuNet (run python models/fetch.py first)
 
@@ -15,7 +16,6 @@ Press Ctrl+C (or 'q' in the preview window) to stop; the robot returns to
 center on exit.
 """
 import argparse
-import os
 import sys
 import time
 from dataclasses import dataclass
@@ -32,7 +32,6 @@ from face import make_face
 from outputs import Preview, Recorder, RunLog
 from tracker import FaceTracker, make_visual_tracker
 
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
 MAX_READ_FAILURES = 30   # frames in a row the camera may fail to give
 
 
@@ -76,7 +75,7 @@ class App:
         joints = None
         if self.robot is not None:
             if display is not None:
-                self.robot.set_face(display)    # every frame: the SDK swaps buffers
+                self.robot.set_face(display)
             self.robot.set_pose(head=pitch, body=yaw, enable=True)
             self.robot.sync()
             joints = self.robot.get_joints()
@@ -114,7 +113,11 @@ def parse_args(argv=None):
     ap.add_argument("--cam", type=int, default=None, help="camera index override")
     ap.add_argument("--source", default=None,
                     help="a video file or image-sequence pattern instead of a camera")
-    ap.add_argument("--dll-dir", default=None, help="folder with the SDK DLLs")
+    ap.add_argument("--robot", default=None, metavar="WHERE",
+                    help="usb (the first robot on USB, the default), usb:VVVV:PPPP, "
+                         "or loopback (a robot emulated inside the SDK)")
+    ap.add_argument("--sdk", default=None, metavar="PATH",
+                    help="the SDK library (electronbot.dll, libelectronbot.so) or its folder")
     ap.add_argument("--frames", type=int, default=None, help="stop after this many frames")
     ap.add_argument("--record", default=None,
                     help="save the annotated run: .gif, .webp, or a video")
@@ -124,9 +127,10 @@ def parse_args(argv=None):
 
 def connect_robot(cfg):
     from robot import Robot
-    bot = Robot(os.path.join(APP_DIR, cfg.dll_dir), cfg.dll_name)
+    bot = Robot(cfg.robot, cfg.sdk_library)
     if not bot.connect():
-        print("Robot did not connect. Check the driver (Zadig/BotDriver) and USB.")
+        # The SDK's reason says what to do: the cable, the driver, the rights.
+        print(f"Robot did not connect: {bot.error}")
         bot.close()
         return None
     print("Robot connected!")
@@ -142,8 +146,10 @@ def main(argv=None):
         cfg.tracker = args.tracker
     if args.face:
         cfg.face_mode = args.face
-    if args.dll_dir:
-        cfg.dll_dir = args.dll_dir
+    if args.robot:
+        cfg.robot = args.robot
+    if args.sdk:
+        cfg.sdk_library = args.sdk
 
     try:
         tracker = FaceTracker(make_detector(cfg.detector, cfg.models_dir),
