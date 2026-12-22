@@ -1,0 +1,11 @@
+{"format": 1, "name": "grumble", "title": "Grumble", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "angry"},
+  {"t": 0.42, "joints": {"head": -8, "left_pitch": 48, "right_pitch": 48, "left_roll": 26, "right_roll": 26}},
+  {"t": 0.66, "joints": {"left_pitch": 18, "right_pitch": 18, "left_roll": 28, "right_roll": 28}},
+  {"t": 0.9, "joints": {"left_pitch": 48, "right_pitch": 48, "left_roll": 26, "right_roll": 26}},
+  {"t": 1.1, "joints": {"left_pitch": 18, "right_pitch": 18, "left_roll": 28, "right_roll": 28}},
+  {"t": 1.35, "joints": {"body": 12, "left_pitch": 48, "right_pitch": 48, "left_roll": 26, "right_roll": 26}},
+  {"t": 1.6, "joints": {"body": -12, "left_pitch": 18, "right_pitch": 18, "left_roll": 28, "right_roll": 28}},
+  {"t": 1.85, "joints": {"head": -8, "body": 0, "left_pitch": 48, "right_pitch": 48, "left_roll": 26, "right_roll": 26}},
+  {"t": 2.5, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "disdain"}]}

@@ -62,6 +62,11 @@ struct usb_device *host_wait_device(k_timeout_t timeout)
 	return NULL;
 }
 
+bool host_has_device(void)
+{
+	return usbh_device_get_any(&test_uhs_ctx) != NULL;
+}
+
 int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 			uint8_t *out, size_t size, size_t *len)
 {
@@ -78,6 +83,11 @@ int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 	}
 	usbh_xfer_buf_free(udev, buf);
 	return ret;
+}
+
+int host_configure(uint8_t configuration)
+{
+	return usbh_req_set_cfg(udev, configuration);
 }
 
 int host_vendor_in(uint8_t request, uint16_t value, uint16_t index,

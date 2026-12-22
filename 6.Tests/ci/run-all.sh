@@ -3,7 +3,8 @@
 #
 #   run-all.sh [STAGE...]
 #
-# Stages, in order (default: all of them):
+# Stages (default: all of them). Those that do not need each other run at the
+# same time, in three lanes, each on its own share of the processors:
 #   workspace  Zephyr workspace in /work/ws from 2.Firmware/electronbot-zephyr/west.yml
 #   sdk        the host SDK: Linux build with its tests and coverage, and the
 #              Windows DLL cross-compiled with MinGW-w64
@@ -11,9 +12,13 @@
 #              reference tests, with coverage
 #   webcam     the webcam-follow app driving its emulated robot (log and animation)
 #   zephyr     Twister on native_sim (emulated LCD, servos, USB host), with coverage
-#   builds     firmware for the real boards, with memory use
-#   renode     the head firmware's ELF booted on an emulated STM32F405 (Renode)
+#   builds     firmware for the real boards, with memory use: the head's with its
+#              bootloader, and the file that updates it by the cable
+#   renode     the head's bootloader and firmware on an emulated STM32F405 (Renode)
 #   report     /reports/index.html from all of the above
+#
+# The lanes: sdk, python and webcam; zephyr; builds and renode. The workspace
+# comes before them, and the report after.
 #
 # Results go to /reports (served by the container); each stage also writes
 # /reports/status/STAGE (pass/fail and duration) and /reports/logs/STAGE.log.
@@ -30,21 +35,34 @@ WEBCAM_APP=$REPO/3.Software/webcam-follow
 SDK=$REPO/3.Software/electronbot-sdk
 
 ALL=(workspace sdk python webcam zephyr builds renode report)
+LANES=("sdk python webcam" "zephyr" "builds renode")
 STAGES=("$@")
 [ ${#STAGES[@]} -eq 0 ] && STAGES=("${ALL[@]}")
+for stage in "${STAGES[@]}"; do
+	if [[ " ${ALL[*]} " != *" $stage "* ]]; then
+		echo "unknown stage: $stage (stages: ${ALL[*]})" >&2
+		exit 2
+	fi
+done
 
 mkdir -p "$REPORTS/status" "$REPORTS/logs" "$WORK"
 export COVERAGE_FILE=$WORK/.coverage
-# Where the webcam app and its tests find the YuNet model (see fetch_models).
-export WEBCAM_FOLLOW_MODELS=$WORK/models
+# Where the webcam app and the imitation, and their tests, find their models
+# (see fetch_models).
+export WEBCAM_FOLLOW_MODELS=$WORK/models EBMIMIC_MODELS=$WORK/models
 # The SDK library the Python code loads: the sdk stage's Linux build.
 export ELECTRONBOT_SDK=$WORK/sdk/linux
+# The bootloader's tool that signs firmwares, for the tests that make some.
+export EB_IMGTOOL=$WS/bootloader/mcuboot/scripts/imgtool.py
 
-# The webcam app's face-detection model, downloaded once (pinned and
-# checksummed). Without it the YuNet tests are skipped and the app uses Haar.
+# The webcam app's face-detection model and the imitation's three, downloaded
+# once (pinned and checksummed). Without them their tests are skipped, and the
+# webcam app uses Haar.
 fetch_models() {
 	python3 "$WEBCAM_APP/models/fetch.py" --dest "$WEBCAM_FOLLOW_MODELS" \
 		|| echo "no YuNet model: its tests are skipped"
+	python3 "$REPO/3.Software/mimic/ebmimic/models.py" --dest "$EBMIMIC_MODELS" \
+		|| echo "no pose models: their tests are skipped"
 }
 
 stage_workspace() {
@@ -113,7 +131,7 @@ stage_zephyr() {
 	local out=$REPORTS/zephyr tw=$WORK/twister-out
 	rm -rf "$out" && mkdir -p "$out"
 	cd "$WS" || return 1
-	west twister -T "$REPO/2.Firmware" -p native_sim -O "$tw" --clobber-output \
+	west twister -T "$REPO/2.Firmware" -p native_sim -O "$tw" --clobber-output -j "$(nproc)" \
 		--coverage --coverage-tool lcov --coverage-basedir "$REPO" \
 		--inline-logs -v
 	local rc=$?
@@ -126,63 +144,139 @@ stage_zephyr() {
 				--title "ElectronBot firmware" "$out/firmware.info" --output-directory "$out/coverage" &&
 			lcov --summary "$out/firmware.info" 2>&1 | tee "$out/summary.txt"
 	fi
-	# What the emulated LCD showed at the end of the head test.
-	local ppm
-	ppm=$(find "$tw" -name lcd_frame.ppm -size +1k | head -1)
-	[ -n "$ppm" ] && python3 "$REPO/6.Tests/ci/report.py" lcd "$ppm" "$out/lcd_frame.png"
+	# What the emulated LCD showed at the end of the head test, and the robot's own faces.
+	local picture ppm
+	for picture in lcd_frame robot_faces; do
+		ppm=$(find "$tw" -name $picture.ppm -size +1k | head -1)
+		[ -n "$ppm" ] && python3 "$REPO/6.Tests/ci/report.py" lcd "$ppm" "$out/$picture.png"
+	done
 	return $rc
 }
 
-build_app() { # name board app
+build_app() { # name board app [more for west build]
 	local name=$1 board=$2 app=$3 out=$REPORTS/builds
+	shift 3
 	mkdir -p "$out"
-	west build -p -b "$board" -d "$WORK/build/$name" "$app" 2>&1 | tee "$out/$name.log"
+	west build -p -b "$board" -d "$WORK/build/$name" "$@" "$app" 2>&1 | tee "$out/$name.log"
 	local rc=${PIPESTATUS[0]}
-	grep -A4 "Memory region" "$out/$name.log" > "$out/$name.memory.txt"
-	[ $rc -eq 0 ] && cp "$WORK/build/$name/zephyr/zephyr."{elf,bin,hex} "$out/" 2>/dev/null &&
-		for f in elf bin hex; do mv "$out/zephyr.$f" "$out/$name.$f"; done
+	# With its bootloader there are two programs, each after its name.
+	awk '/Performing build step for/ { print $NF ":" } /Memory region/ { n = 5 } n-- > 0' \
+		"$out/$name.log" > "$out/$name.memory.txt"
 	return $rc
 }
 
+# The head's files are for people: what updates a robot by its cable (.bin) and, for a robot
+# that has no bootloader yet, the bootloader and the firmware for a programmer (.hex).
 stage_builds() {
 	rm -rf "$REPORTS/builds"
 	cd "$WS" || return 1
-	local rc=0
-	build_app head electronbot_f405 "$HEAD_APP" || rc=1
+	local rc=0 out=$REPORTS/builds head=$WORK/build/head servo=$WORK/build/servo name
+	# The working copy may come from Windows, with a carriage return at the end of each line.
+	name=electronbot-head-$(awk '{ sub(/\r$/, "") } /MAJOR|MINOR|PATCHLEVEL/ { v = v dot $3; dot = "." } END { print v }' "$HEAD_APP/VERSION")
+	build_app head electronbot_f405 "$HEAD_APP" --sysbuild &&
+		cp "$head"/electronbot-zephyr/zephyr/zephyr.signed.bin "$out/$name.bin" &&
+		cp "$head"/merged_electronbot_f405*.hex "$out/$name.hex" &&
+		cp "$head"/electronbot-zephyr/zephyr/zephyr.elf "$out/$name.elf" || rc=1
 	if [ -f "$SERVO_APP/CMakeLists.txt" ]; then
 		build_app servo "$SERVO_BOARD" "$SERVO_APP" || rc=1
+		for f in elf bin hex; do cp "$servo/zephyr/zephyr.$f" "$out/servo.$f" || rc=1; done
 	fi
 	return $rc
 }
 
 stage_renode() {
-	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf
+	local out=$REPORTS/renode head=$WORK/build/head card=$WORK/card updates=$WORK/updates hex
 	rm -rf "$out" && mkdir -p "$out"
-	[ -f "$elf" ] || { echo "no head ELF: run the builds stage first"; return 1; }
+	hex=$(ls "$head"/merged_electronbot_f405*.hex) || { echo "no head firmware: run the builds stage first"; return 1; }
+	python3 "$HEAD_APP/tests/card/make_card.py" "$card" || return 1
+	python3 "$HEAD_APP/tests/renode/make_updates.py" "$EB_IMGTOOL" "$head/electronbot-zephyr/zephyr/zephyr.bin" \
+		"$updates" || return 1
 	# The renode-test wrapper always puts its results in the current folder.
 	cd "$out" || return 1
-	renode-test --variable "ELF:$elf" "$HEAD_APP/tests/renode/head.robot"
+	renode-test -j 3 --variable "HEX:$hex" --variable "CARD:$card/card.img" --variable "UPDATES:$updates" \
+		"$HEAD_APP"/tests/renode/{head,card,update}.robot
 }
 
 stage_report() {
 	python3 "$REPO/6.Tests/ci/report.py" index "$REPORTS"
 }
 
+# Run stages one after another; 1 if any of them fails. With `whole`, each one's
+# output is shown in one piece when it ends, because other lanes have theirs.
+run_stages() { # whole|live STAGE...
+	local how=$1 failed=0 stage start rc result
+	shift
+	for stage in "$@"; do
+		local log=$REPORTS/logs/$stage.log
+		start=$(date +%s)
+		if [ "$how" = whole ]; then
+			( "stage_$stage" ) > "$log" 2>&1
+			rc=$?
+		else
+			printf '\n===== %s\n' "$stage"
+			( "stage_$stage" ) 2>&1 | tee "$log"
+			rc=${PIPESTATUS[0]}
+		fi
+		result=pass
+		[ $rc -eq 0 ] || { result=fail; failed=1; }
+		printf '%s %s %s\n' "$result" "$(( $(date +%s) - start ))" "$(date -Iseconds)" \
+			> "$REPORTS/status/$stage"
+		(
+			flock 9
+			[ "$how" = whole ] && { printf '\n===== %s\n' "$stage"; cat "$log"; }
+			printf '===== %s: %s\n' "$stage" "$result"
+		) 9> "$WORK/.console"
+	done
+	return $failed
+}
+
+# The processors this container may use at the same time: those it sees, or its
+# limit if that is lower.
+processors() {
+	local n quota period
+	n=$(nproc)
+	if read -r quota period < /sys/fs/cgroup/cpu.max 2>/dev/null && [ "$quota" != max ]; then
+		quota=$(( quota / period ))
+		[ "$quota" -lt "$n" ] && n=$(( quota > 0 ? quota : 1 ))
+	fi
+	echo "$n"
+}
+
+# The stages asked for, of those given, in the given order.
+asked() {
+	local stage
+	for stage in "$@"; do
+		[[ " ${STAGES[*]} " == *" $stage "* ]] && printf '%s ' "$stage"
+	done
+}
+
 echo "${EB_REVISION:-unknown}" > "$REPORTS/status/revision"
 overall=0
-for stage in "${STAGES[@]}"; do
-	if ! declare -f "stage_$stage" >/dev/null; then
-		echo "unknown stage: $stage (stages: ${ALL[*]})" >&2
-		exit 2
-	fi
-	printf '\n===== %s\n' "$stage"
-	start=$(date +%s)
-	( "stage_$stage" ) 2>&1 | tee "$REPORTS/logs/$stage.log"
-	rc=${PIPESTATUS[0]}
-	result=pass
-	[ $rc -eq 0 ] || { result=fail; overall=1; }
-	printf '%s %s %s\n' "$result" "$(( $(date +%s) - start ))" "$(date -Iseconds)" \
-		> "$REPORTS/status/$stage"
-	printf '===== %s: %s\n' "$stage" "$result"
+run_stages live $(asked workspace) || overall=1
+
+lanes=()
+for lane in "${LANES[@]}"; do
+	wanted=$(asked $lane)
+	[ -n "$wanted" ] && lanes+=("$wanted")
 done
+share=$(( ${#lanes[@]} > 0 ? $(processors) / ${#lanes[@]} : 0 ))
+if [ ${#lanes[@]} -lt 2 ] || [ $share -lt 2 ]; then
+	run_stages live ${lanes[*]} || overall=1
+else
+	# Each lane on processors of its own: the builds, which take all they can get,
+	# neither slow down the tests that measure time nor use up the container's limit.
+	mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep="\n")')
+	running=()
+	for i in "${!lanes[@]}"; do
+		mine=$(IFS=,; echo "${cpus[*]:i * share:share}")
+		echo "lane $((i + 1)): ${lanes[i]}(processors $mine)"
+		( taskset -cp "$mine" "$BASHPID" > /dev/null; run_stages whole ${lanes[i]} ) &
+		running+=($!)
+	done
+	for pid in "${running[@]}"; do
+		wait "$pid" || overall=1
+	done
+fi
+
+run_stages live $(asked report) || overall=1
 exit $overall

@@ -1,0 +1,5 @@
+config TEST_NO_SENSORS
+	bool "The sensors do not answer"
+
+# The firmware's options (EB_*), then Zephyr's.
+rsource "../../Kconfig"

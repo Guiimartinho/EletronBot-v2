@@ -6,6 +6,7 @@
 #ifndef HOST_H_
 #define HOST_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,9 +15,13 @@
 
 int host_init(void);
 struct usb_device *host_wait_device(k_timeout_t timeout);
+bool host_has_device(void);
 
 int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 			uint8_t *out, size_t size, size_t *len);
+
+/* Choose a configuration: with 0 the device is not in use by any program. */
+int host_configure(uint8_t configuration);
 
 /* A vendor request to the device with a data stage to the host, as Windows
  * sends for the Microsoft OS 2.0 descriptor set; a stall is an error. */

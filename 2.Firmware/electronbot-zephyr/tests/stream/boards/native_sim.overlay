@@ -2,6 +2,9 @@
  * and an emulated I2C bus with the six servos, at the firmware's addresses. */
 #include <zephyr/dt-bindings/gpio/gpio.h>
 
+/* The flash. */
+#include "../../update/boards/native_sim.overlay"
+
 /delete-node/ &zephyr_udc0;
 
 / {
@@ -13,6 +16,14 @@
 			num-bidir-endpoints = <8>;
 			maximum-speed = "high-speed";
 		};
+	};
+
+	/* The microSD card, 4 MB. */
+	card {
+		compatible = "zephyr,ram-disk";
+		disk-name = "SD";
+		sector-size = <512>;
+		sector-count = <8192>;
 	};
 
 	lcd_spi: spi@eb000 {

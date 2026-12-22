@@ -9,13 +9,14 @@
 
 #include "protocol.h"
 #include "servo_bus.h"
+#include "watchdog.h"
 
 LOG_MODULE_REGISTER(eb_servo, CONFIG_EB_LOG_LEVEL);
 
 static const struct device *const bus = DEVICE_DT_GET(DT_NODELABEL(eb_servo_i2c));
 
 /* A write and its read must not interleave with another transaction (the
- * stream and the shell both use the bus). */
+ * stream, the shell and the sensors all use the bus). */
 static K_MUTEX_DEFINE(bus_lock);
 
 int eb_servo_bus_init(void)
@@ -27,6 +28,16 @@ int eb_servo_bus_init(void)
 	return 0;
 }
 
+void eb_servo_bus_lock(void)
+{
+	k_mutex_lock(&bus_lock, K_FOREVER);
+}
+
+void eb_servo_bus_unlock(void)
+{
+	k_mutex_unlock(&bus_lock);
+}
+
 int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],
 		      uint8_t rx[EB_SERVO_MSG_LEN])
 {
@@ -35,6 +46,9 @@ int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],
 	k_mutex_lock(&bus_lock, K_FOREVER);
 
 	for (int i = 0; i < CONFIG_EB_SERVO_WRITE_ATTEMPTS; i++) {
+		/* On a stuck bus each attempt takes a while to fail: that is
+		 * a robot without joints, not a stuck firmware. */
+		eb_watchdog_feed();
 		ret = i2c_write(bus, tx, EB_SERVO_MSG_LEN, addr);
 		if (ret == 0) {
 			break;
@@ -45,6 +59,7 @@ int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],
 		/* The servo prepares its answer after the write; if the read
 		 * comes too early it is refused, so try again shortly. */
 		for (int i = 0; i < CONFIG_EB_SERVO_READ_ATTEMPTS; i++) {
+			eb_watchdog_feed();
 			ret = i2c_read(bus, rx, EB_SERVO_MSG_LEN, addr);
 			if (ret == 0) {
 				break;

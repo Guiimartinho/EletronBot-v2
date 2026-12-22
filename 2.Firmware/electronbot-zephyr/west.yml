@@ -18,8 +18,11 @@ manifest:
       remote: zephyrproject-rtos
       revision: v4.5.1
       import:
-        # Only the modules these apps use: the STM32 HAL and CMSIS.
+        # Only the modules these apps use: the STM32 HAL, CMSIS, the FAT file system and the
+        # bootloader.
         name-allowlist:
           - cmsis
           - cmsis_6
+          - fatfs
           - hal_stm32
+          - mcuboot

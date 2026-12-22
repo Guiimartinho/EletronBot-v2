@@ -1,0 +1,9 @@
+{"format": 1, "name": "stretch", "title": "Stretch", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "sleepy"},
+  {"t": 0.7, "joints": {"left_roll": 17, "right_roll": 17}},
+  {"t": 1.4, "joints": {"head": 15, "left_pitch": 176, "right_pitch": 176, "left_roll": 17, "right_roll": 17}},
+  {"t": 2.0, "joints": {"head": 15, "body": 9, "left_pitch": 178, "right_pitch": 178, "left_roll": 26, "right_roll": 26}},
+  {"t": 2.5, "joints": {"head": 15, "body": -9, "left_pitch": 178, "right_pitch": 178, "left_roll": 26, "right_roll": 26}},
+  {"t": 3.1, "joints": {"body": 0, "head": 0, "left_pitch": 90, "right_pitch": 90, "left_roll": 30, "right_roll": 30}, "face": "happy"},
+  {"t": 3.9, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}}]}

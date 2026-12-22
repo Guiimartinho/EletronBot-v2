@@ -1,0 +1,9 @@
+{"format": 1, "name": "hug", "title": "Hug", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "happy"},
+  {"t": 0.6, "joints": {"head": 8, "left_pitch": 80, "right_pitch": 80, "left_roll": 30, "right_roll": 30}, "face": "love"},
+  {"t": 1.0, "joints": {"head": 8, "left_pitch": 80, "right_pitch": 80, "left_roll": 30, "right_roll": 30}},
+  {"t": 1.5, "joints": {"head": -8, "left_pitch": 92, "right_pitch": 92, "left_roll": 2, "right_roll": 2}},
+  {"t": 2.3, "joints": {"head": -10, "left_pitch": 92, "right_pitch": 92, "left_roll": 0, "right_roll": 0}},
+  {"t": 2.8, "joints": {"head": 4, "left_pitch": 70, "right_pitch": 70, "left_roll": 24, "right_roll": 24}},
+  {"t": 3.4, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "happy"}]}

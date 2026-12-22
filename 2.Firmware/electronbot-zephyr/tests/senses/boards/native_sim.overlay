@@ -1,0 +1,28 @@
+/* An emulated I2C bus with a servo and the two sensors of the chest's board. */
+/ {
+	eb_servo_i2c: i2c@eb100 {
+		compatible = "zephyr,i2c-emul-controller";
+		reg = <0xeb100 0x100>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		servo@6 { compatible = "electronbot,servodrive-emul"; reg = <6>; };
+
+		/* As on the board (boards/electronbot/electronbot_f405). */
+		imu: mpu6050@68 {
+			compatible = "invensense,mpu6050";
+			reg = <0x68>;
+			accel-fs = <8>;
+			gyro-fs = <500>;
+			zephyr,deferred-init;
+		};
+
+		gesture: paj7620@73 {
+			compatible = "pixart,paj7620";
+			reg = <0x73>;
+			zephyr,deferred-init;
+		};
+	};
+};

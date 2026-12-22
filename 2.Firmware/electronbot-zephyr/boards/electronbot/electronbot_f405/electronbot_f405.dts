@@ -1,6 +1,7 @@
 /*
  * ElectronBot head board: STM32F405RGT6, 8 MHz crystal, GC9A01 LCD on SPI1,
- * six ServoDrive boards on I2C1, USB high speed through a USB3300 ULPI PHY.
+ * six ServoDrive boards on I2C1, a microSD card, USB high speed through a USB3300
+ * ULPI PHY.
  *
  * Pins, clocks and DMA follow the original firmware's CubeMX project
  * (legacy/2.Firmware/ElectronBot-fw/ElectronBot-fw.ioc).
@@ -19,7 +20,12 @@
 		zephyr,shell-uart = &usart1;
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
-		zephyr,ccm = &ccm0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,dtcm = &ccm0;
+	};
+
+	aliases {
+		watchdog0 = &iwdg;
 	};
 
 	/* USB3300 PHY; its reset line is not wired to the MCU. */
@@ -51,6 +57,45 @@
 	ahb-prescaler = <1>;
 	apb1-prescaler = <4>;
 	apb2-prescaler = <2>;
+};
+
+/* At 3.3 V the flash takes 32 bits at a time, and erases a sector of 128 KB in 1 to 2 s. The
+ * sectors before the firmware's are smaller. */
+&flash0 {
+	write-block-size = <4>;
+	erase-block-size = <DT_SIZE_K(128)>;
+	max-erase-time = <2000>;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* Sectors 0 to 3, 16 KB each: the bootloader. Sector 4 (64 KB) is free. */
+		boot_partition: partition@0 {
+			label = "mcuboot";
+			reg = <0x0 DT_SIZE_K(64)>;
+			read-only;
+		};
+
+		/* Sectors 5 to 7, 128 KB each: the firmware that runs, 256 KB at most. The
+		 * bootloader keeps its notes in the last one. */
+		slot0_partition: partition@20000 {
+			label = "image-0";
+			reg = <0x20000 DT_SIZE_K(384)>;
+		};
+
+		/* Sectors 8 to 11: the next firmware, from the second sector on; and later the
+		 * one there was before, from the first. */
+		slot1_partition: partition@80000 {
+			label = "image-1";
+			reg = <0x80000 DT_SIZE_K(512)>;
+		};
+	};
+};
+
+&iwdg {
+	status = "okay";
 };
 
 /* Debug console. */
@@ -86,11 +131,39 @@
 	};
 };
 
-/* Servo bus: SCL PB8, SDA PB9, 100 kHz. */
+/* Servo bus: SCL PB8, SDA PB9, 100 kHz. The sensors on the chest's board are on it too;
+ * their interrupt lines are not wired. */
 eb_servo_i2c: &i2c1 {
 	pinctrl-0 = <&i2c1_scl_pb8 &i2c1_sda_pb9>;
 	pinctrl-names = "default";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+
+	imu: mpu6050@68 {
+		compatible = "invensense,mpu6050";
+		reg = <0x68>;
+		accel-fs = <8>;
+		gyro-fs = <500>;
+		zephyr,deferred-init;
+	};
+
+	gesture: paj7620@73 {
+		compatible = "pixart,paj7620";
+		reg = <0x73>;
+		zephyr,deferred-init;
+	};
+};
+
+/* The microSD card, 4 bits at 24 MHz. DMA2 stream 6 channel 4 both ways: stream 3, the other
+ * one that can, is the display's. No line says whether there is a card. */
+&sdmmc1 {
+	pinctrl-0 = <&sdio_d0_pc8 &sdio_d1_pc9 &sdio_d2_pc10 &sdio_d3_pc11
+		     &sdio_ck_pc12 &sdio_cmd_pd2>;
+	pinctrl-names = "default";
+	dmas = <&dma2 6 4 0x30000 0x00>;
+	dma-names = "txrx";
+	bus-width = <4>;
+	disk-name = "SD";
 	status = "okay";
 };
 

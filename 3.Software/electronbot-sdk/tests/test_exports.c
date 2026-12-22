@@ -68,15 +68,32 @@ static void test_the_original_functions(void)
 
 static void test_the_c_interface(void)
 {
+	static const uint8_t clip[18] = "EBC1\1\0\1\0\144\0\0\0\144";
+	struct eb_clip on_card;
 	eb_robot *bot = eb_new();
+	int event, major;
 
 	CHECK(eb_version()[0] == '1');
 	CHECK_EQ(eb_connect(bot, NULL), EB_OK);
 	CHECK(eb_is_connected(bot));
 	CHECK_EQ(eb_set_image(bot, image), EB_OK);
+	CHECK(eb_send_progress(bot) < 0.0f);
 	CHECK_EQ(eb_sync(bot), EB_OK);
 	CHECK_EQ(eb_wait(bot), EB_OK);
 	CHECK_EQ(eb_frames(bot), 1);
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_WAVE), EB_OK);
+	CHECK_EQ(eb_sync(bot), EB_OK);
+	CHECK_EQ(eb_wait(bot), EB_OK);
+	CHECK_EQ(eb_get_senses(bot, &event, NULL, NULL, NULL, NULL), EB_OK);
+	CHECK(strcmp(eb_event_name(event), "wave") == 0);
+	CHECK_EQ(eb_get_health(bot, NULL, NULL, NULL), EB_OK);
+	CHECK_EQ(eb_get_firmware(bot, &major, NULL, NULL), EB_OK);
+	CHECK_EQ(major, 3);
+	CHECK_EQ(eb_get_card(bot, NULL, NULL), EB_OK);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, sizeof(clip)), EB_OK);
+	CHECK_EQ(eb_list_clips(bot, &on_card, 1), 1);
+	CHECK(strcmp(on_card.name, "wave.ebc") == 0 && on_card.event == EB_EVENT_WAVE);
+	CHECK_EQ(eb_remove_clip(bot, on_card.name), EB_OK);
 	eb_free(bot);
 }
 

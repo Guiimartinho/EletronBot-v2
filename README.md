@@ -46,18 +46,36 @@ These people contributed to the original, and their work is in it too:
 | **PC library (SDK)** | C++ DLLs that need OpenCV and the libusb-win32 driver | One small C library on libusb-1.0, with a Python binding and a command-line tool. It keeps the original's `AHK_*` calls, and can emulate the robot |
 | **Webcam** | A demo that puts your face on the robot's display and waves | An app that turns the robot to follow you, shows live eyes, and gives a virtual camera for video calls |
 | **Head firmware** | STM32 HAL and FreeRTOS | Zephyr, with the same USB protocol. A servo that stops answering no longer stops the display and the USB |
+| **Updating the firmware** | With a programmer (ST-Link) wired to the board | [Through the USB cable](2.Firmware/electronbot-zephyr/README.md#a-new-firmware-over-usb), from the Studio or the command line. If the new one does not work, the robot goes back to the one it had. The programmer is needed only the first time |
+| **Imitating you** | A demo for AutoHotkey, with a separate gesture program: four gestures | [The robot does as you do](3.Software/mimic/), from an ordinary camera: arms, body, head, and the expression of your face |
+| **Voice** | A demo for AutoHotkey, with Windows' speech recognition | [An assistant](3.Software/voice-assistant/) in Portuguese and English that listens and speaks on the computer itself, with or without a language model |
+| **The computer** | Demos for AutoHotkey: WeChat messages, showing an expression when the robot is plugged in | [It reacts to it](3.Software/pc-events/): dances to the music, tells of notifications and meetings, sleeps while you are away, celebrates when a command ends well |
+| **The house and the phone** | A demo for AutoHotkey that presses a smart-home switch, with a relay on a serial port | The robot in [Home Assistant](3.Software/home-assistant/), for its automations; and a QR code that opens the Studio [on the phone](3.Software/studio/README.md#from-the-phone) |
+| **Its senses** | The board in its chest has a gesture sensor and a motion sensor, which the firmware does not use | [It notices](2.Firmware/electronbot-zephyr/README.md#what-it-notices) a hand that passes or waves, and somebody who lifts it, shakes it or puts it down. It looks at the hand, waves back, and gets dizzy |
+| **Without a computer** | The display waits for a program on the PC. The slot for a microSD card is not used | [A face of its own](2.Firmware/electronbot-zephyr/README.md#on-its-own), which blinks, looks at your hand and falls asleep; and your pictures, GIFs and videos, which the Studio sends over USB to the card |
+| **Protecting the robot** | The joints jump to wherever the PC says, and hold it for ever | The [firmware](2.Firmware/electronbot-zephyr/README.md#protecting-the-robot) limits their speed, opens a raised arm so that it clears the head, stops pushing when something blocks a joint, and rests when the program on the PC is gone |
 | **Servo firmware** | For the STM32F042, in HAL and LL versions | The original stays; a Zephyr version is a reference for a larger chip |
 | **Boards** | Altium Designer, and Gerber files | Also in KiCad 10, which is free: the same connections and routing, [3D images](1.Hardware/kicad/README.md#in-3d), STEP and GLB |
 | **Mechanics** | The CAD model (STEP and Fusion 360) | Also 17 parts ready to print, with the list of what to buy, and the animation above |
-| **Animation studio** | Electron Studio, on Unity | Not changed: it is in `legacy/` |
-| **Tests** | A display test, run by hand on the robot | 193 Python tests, 26 firmware tests on emulated hardware and 5 test programs for the PC library, run in one Docker container that publishes a report |
+| **Animation studio** | Electron Studio, on Unity | [ElectronBot Studio](3.Software/studio/), in the browser: the robot in 3D, 18 expressions, moves to play, make and record, and an API for other programs |
+| **Tests** | A display test, run by hand on the robot | 523 Python tests, 121 firmware tests on emulated hardware and 24 tests of the PC library, run in one Docker container that publishes a report |
 | **Guides** | README in Chinese and English | Setup and calibration on Windows and Linux, architecture, USB protocol, and the status of each part |
 
 > **This version has not run on a real robot yet.** Everything in its column was checked with tests and emulation. The `STATUS.md` file of each folder says what still waits for the hardware.
 
 ## Try it
 
-**Without the robot**, on Windows or Linux: the webcam app follows a person in an emulated room.
+**Without the robot**, on Windows or Linux. The [Studio](3.Software/studio/): an emulated robot in 3D, in your browser, to move and to animate.
+
+![ElectronBot Studio: taking the robot by an arm, changing its face, playing a move and seeing the mechanism inside](3.Software/studio/studio.webp)
+
+```bash
+cd 3.Software/studio
+pip install -r requirements.txt
+python studio.py
+```
+
+The webcam app, which follows a person in an emulated room:
 
 ```bash
 cd 3.Software/webcam-follow
@@ -76,9 +94,14 @@ python main.py --sim --preview --no-vcam
 |---|---|---|
 | [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five boards converted from Altium to KiCad 10, with the conversion tools, and [in 3D](1.Hardware/kicad/README.md#in-3d) | Netlists match the Altium schematics 1:1; no unrouted net; every part has its 3D model |
 | [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Study of a joint board with a chip large enough for an RTOS | n/a |
-| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | The head firmware (STM32F405) on Zephyr. Programs for the original robot keep working | Builds; 15 tests against an emulated display, servos and USB host; boots on Renode |
+| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | The head firmware (STM32F405) on Zephyr. Programs for the original robot keep working | Builds; 110 tests against an emulated display, servos, sensors, microSD card, flash and USB host; boots on Renode, with a card and without one, and changes its firmware there |
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | A servo firmware on Zephyr, for the `nucleo_g431rb` (the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware |
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The PC library: C on libusb-1.0, a Python binding, a command-line tool, and an emulated robot | Builds with Visual Studio, MinGW-w64 and GCC, and passes its tests, on Windows 10 and Linux |
+| [`3.Software/home-assistant/`](3.Software/home-assistant/) | The robot in Home Assistant, by MQTT: messages, expressions, moves, joints, and its display | 50 tests, with Mosquitto; a real Home Assistant 2026.4 |
+| [`3.Software/pc-events/`](3.Software/pc-events/) | Reacting to the computer: music, notifications, meetings, commands | 32 tests, with songs whose beat is known, on Windows 10 and Linux |
+| [`3.Software/studio/`](3.Software/studio/) | The Studio: the robot in 3D in the browser, its expressions and moves, and an API for other programs | 120 tests, with the emulated robot, on Windows 10 and Linux; the page used in Chrome |
+| [`3.Software/mimic/`](3.Software/mimic/) | The robot imitates you: your pose and your face, from a camera | 16 tests, against a drawn person whose angles are known, on Windows 10 and Linux |
+| [`3.Software/voice-assistant/`](3.Software/voice-assistant/) | Talk with the robot | 54 tests; a synthetic voice's commands understood 97 times out of 100, on Windows 10 |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | The webcam that follows your face, with an emulator of the robot | 114 tests and a full run against the emulator, on Windows 10 and Linux |
 | [`4.CAD-Model/`](4.CAD-Model/) | The [animation](4.CAD-Model/README.md#animation), and the kit of printed parts (STL, named in English) | The movements match the firmware's ranges and the CAD model; every part of the kit is closed and printable |
 | [`5.Docs/`](5.Docs/) | Analysis of the original, roadmap and plans | n/a |
@@ -91,12 +114,12 @@ Everything that can be checked without the robot runs in [`6.Tests/ci/`](6.Tests
 
 | Stage | What runs | Last result |
 |---|---|---|
-| `sdk` | The PC library, built for Linux and tested, then built for Windows x64 | 5 test programs pass; 77% line coverage |
-| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 193 tests pass; 96% line coverage |
+| `sdk` | The PC library, built for Linux and tested, then built for Windows x64 | 24 tests pass; 98% line coverage |
+| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 519 tests pass and 4 are skipped; 94% line coverage |
 | `webcam` | The webcam app driving its emulated robot through a 14 s visit | The face is found in all 345 frames in which the person is in view, and never while they are away |
-| `zephyr` | The firmware against an emulated display, servos and USB host (Twister, `native_sim`) | 26 tests pass; 89% line coverage of the firmware sources |
-| `builds` | The firmware for the real boards | Head: 114 KB of flash; servo: 55 KB |
-| `renode` | The head firmware booted on an emulated STM32F405 | 2 tests pass |
+| `zephyr` | The firmware against an emulated display, servos, sensors, microSD card, flash and USB host (Twister, `native_sim`) | 121 tests pass; 96% line coverage of the firmware sources |
+| `builds` | The firmware for the real boards, and the head's update file | Head: 175 KB of flash, and 27 KB for its bootloader; servo: 55 KB |
+| `renode` | The head firmware and its bootloader on an emulated STM32F405: with a microSD card, without one, and changing the firmware | 15 tests pass |
 
 The Python tests also run without the container, from the repository root:
 
@@ -106,7 +129,7 @@ python -m pytest 2.Firmware 3.Software 4.CAD-Model 6.Tests/bring-up -q
 
 A few are skipped there when what they need is missing: the CAD export, the YuNet model, OpenCV's contrib trackers, or the PC library (the webcam tests build it when CMake and a C compiler are there).
 
-Still waiting for the hardware: flashing, the first USB connection (Windows installing the driver by itself), and anything that touches the real USB, SPI, I2C or servos. On the robot, the acceptance tests are `electronbot-cli`, the webcam app, and the original `Sample.exe`.
+Still waiting for the hardware: putting the firmware in, updating it by the cable, the first USB connection (Windows installing the driver by itself), and anything that touches the real USB, SPI, I2C, flash or servos. On the robot, the acceptance tests are `electronbot-cli`, the webcam app, and the original `Sample.exe`.
 
 ## Documentation
 

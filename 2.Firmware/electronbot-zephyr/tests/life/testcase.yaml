@@ -1,0 +1,10 @@
+common:
+  # Seconds, of which it needs a few: the computer may be a busy one.
+  timeout: 300
+  tags: electronbot
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+tests:
+  electronbot.head.life: {}

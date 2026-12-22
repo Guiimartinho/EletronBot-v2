@@ -18,6 +18,7 @@ struct eb_joint {
 	float model_min;   /* range of the angle the host sends, in degrees */
 	float model_max;
 	bool inverted;
+	float speed;       /* top speed of the model angle, degrees per second */
 };
 
 /* Host order: j1 head, j2 left arm roll, j3 left arm pitch, j4 right arm roll,

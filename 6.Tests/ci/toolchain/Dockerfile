@@ -67,11 +67,24 @@ RUN apt-get update -qq \
       pkg-config libusb-1.0-0-dev gcc-mingw-w64-x86-64-win32 \
  && rm -rf /var/lib/apt/lists/*
 
+# The Studio (3.Software/studio) and its modes: what they use, Node.js for the
+# tests of its page, and an MQTT broker for those of the Home Assistant bridge.
+RUN pip install --no-cache-dir -q aiohttp segno paho-mqtt psutil icalendar recurring-ical-events \
+ && apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends nodejs mosquitto \
+ && rm -rf /var/lib/apt/lists/*
+
+# What imgtool uses, the bootloader's tool (MCUboot, in the Zephyr workspace) that makes the
+# head's update file.
+RUN pip install --no-cache-dir -q cbor2 cryptography
+
 # Check the tools (with a throw-away home: tools write their settings there).
 RUN export HOME=/tmp && cmake --version | head -1 && west --version && dtc --version \
  && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
  && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; cv2.TrackerCSRT.create(); cv2.CascadeClassifier(); print('opencv', cv2.__version__)" \
- && echo "libusb $(pkg-config --modversion libusb-1.0)" && x86_64-w64-mingw32-gcc --version | head -1
+ && echo "libusb $(pkg-config --modversion libusb-1.0)" && x86_64-w64-mingw32-gcc --version | head -1 \
+ && echo "node $(node --version)" && python3 -c "import aiohttp, paho.mqtt; print('aiohttp', aiohttp.__version__, 'paho', paho.mqtt.__version__)" \
+ && { mosquitto -h || true; } | head -1
 
 # Last step: the work and report volumes start out owned by the user the
 # container runs as (a new named volume copies the image directory).
