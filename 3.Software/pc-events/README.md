@@ -19,8 +19,10 @@ The robot notices what happens on your computer, on Windows 10/11 and Linux:
 pip install -r 3.Software/pc-events/requirements.txt
 ```
 
-Then, on the [Studio](../studio/)'s page: *Modes*, *React to the computer*, and choose to what. Or from
-a terminal, with the Studio running:
+Then, on the [Studio](../studio/)'s page: *Modes*, *React to the computer*, and choose to what. For the
+meetings, write there the address of your calendar in the `.ics` format: in Google Calendar it is the
+*secret address in iCal format*, in the calendar's settings; in Outlook on the web, *Shared
+calendars*, *Publish a calendar*. Or from a terminal, with the Studio running:
 
 ```bash
 python 3.Software/pc-events/events.py --sources music,presence
@@ -29,7 +31,7 @@ python 3.Software/pc-events/events.py --sources music,presence
 | Option | What it does |
 |---|---|
 | `--sources` | What to watch, with commas: `presence`, `music`, `notifications`, `clock`, `load`, `battery` |
-| `--calendar FILE` or `URL` | Tell of the meetings in this `.ics` calendar. It needs `pip install icalendar recurring-ical-events` |
+| `--calendar FILE` or `URL` | Tell of the meetings in this `.ics` calendar. It can also be in the variable `EB_CALENDAR` |
 | `--away MINUTES` | It sleeps after so long without you (5) |
 
 What a computer does not have, such as a battery, is left out, and the rest works. On Linux,
