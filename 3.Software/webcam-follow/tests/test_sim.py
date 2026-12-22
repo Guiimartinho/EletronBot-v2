@@ -1,4 +1,4 @@
-"""The emulator: the SDK's buffers, the joints, and the camera's view."""
+"""The emulator: the robot's frames and joints, and the camera's view."""
 import cv2
 import numpy as np
 import pytest
@@ -13,28 +13,18 @@ def connected(**kw):
     return bot
 
 
-def test_a_face_set_once_shows_in_every_other_frame_only():
-    # This is what the SDK does with its two buffers, and why the app sets
-    # the face before every sync.
-    bot = connected()
+def test_what_was_set_stays_set():
+    # As with the SDK: the face and the pose go with every frame until they
+    # are set again.
+    bot = connected(fps=50, speed=100)          # 2 degrees per sync
     bot.set_face(draw_eyes())
+    bot.set_pose(body=10)
     shown = []
     for _ in range(4):
-        bot.set_pose()
-        bot.sync()
-        shown.append(bool(bot.shown.any()))
-    assert shown == [True, False, True, False]
-
-
-def test_a_face_set_before_every_sync_always_shows():
-    bot = connected()
-    shown = []
-    for _ in range(4):
-        bot.set_face(draw_eyes())
-        bot.set_pose()
         bot.sync()
         shown.append(bool(bot.shown.any()))
     assert shown == [True] * 4
+    assert bot.get_joints()[5] == pytest.approx(8.0)
 
 
 def test_face_is_resized_and_kept_as_rgb():
@@ -48,16 +38,25 @@ def test_face_is_resized_and_kept_as_rgb():
     assert (bot.display()[..., 0] == 255).all()
 
 
-def test_joints_move_at_servo_speed_and_stop_at_their_limits():
+def test_joints_move_at_servo_speed():
     bot = connected(fps=50, speed=100)          # 2 degrees per sync
-    bot.set_pose(head=40, body=10)
+    bot.set_pose(head=10, body=-10)
     bot.sync()
-    assert bot.get_joints()[0] == pytest.approx(2.0) and bot.get_joints()[5] == pytest.approx(2.0)
+    assert bot.get_joints()[0] == pytest.approx(2.0) and bot.get_joints()[5] == pytest.approx(-2.0)
     for _ in range(20):
-        bot.set_pose(head=40, body=10)
         bot.sync()
-    assert bot.get_joints()[0] == pytest.approx(15.0)    # the head's limit
-    assert bot.get_joints()[5] == pytest.approx(10.0)
+    assert bot.get_joints()[0] == pytest.approx(10.0) and bot.get_joints()[5] == pytest.approx(-10.0)
+
+
+def test_a_set_point_out_of_range_is_ignored_as_the_firmware_does():
+    bot = connected(fps=50, speed=100)
+    bot.set_pose(head=5, body=10)
+    for _ in range(10):
+        bot.sync()
+    bot.set_pose(head=40, body=-100)            # beyond 15 and -90
+    for _ in range(10):
+        bot.sync()
+    assert bot.get_joints()[0] == pytest.approx(5.0) and bot.get_joints()[5] == pytest.approx(10.0)
 
 
 def test_disabled_joints_stay_put():
@@ -69,9 +68,9 @@ def test_disabled_joints_stay_put():
 
 def test_sync_needs_a_connection():
     bot = SimRobot(connects=False)
-    assert bot.connect() is False and bot.sync() is False
+    assert bot.connect() is False and bot.sync() is False and bot.error
     bot.connects = True
-    assert bot.connect() and bot.sync() and bot.syncs == 1
+    assert bot.connect() and bot.sync() and bot.syncs == 1 and not bot.error
     bot.close()
     assert not bot.connected
 
