@@ -1,0 +1,167 @@
+"""The Python binding against the real SDK library and its emulated robot.
+
+The library is $ELECTRONBOT_SDK when that is set (the CI builds the SDK
+once, with USB); otherwise these tests build a small one, without USB, with
+CMake in a temporary folder, and are skipped if there is no CMake or no C
+compiler.
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.insert(0, os.path.dirname(HERE))
+
+import electronbot as eb  # noqa: E402
+
+
+def _run(cmd):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+@pytest.fixture(scope="session")
+def library(tmp_path_factory):
+    if os.environ.get("ELECTRONBOT_SDK"):
+        found = eb.find_library()
+        assert found, f"no {eb.LIBRARY_NAME} in ELECTRONBOT_SDK={os.environ['ELECTRONBOT_SDK']}"
+        return found
+    cmake = shutil.which("cmake")
+    if cmake is None:
+        pytest.skip("no CMake to build the SDK")
+    build = tmp_path_factory.mktemp("sdk-build")
+    rc, out = _run([cmake, "-S", eb.SDK_DIR, "-B", str(build), "-DEB_WITH_LIBUSB=OFF",
+                    "-DEB_BUILD_TESTS=OFF", "-DEB_BUILD_CLI=OFF"])
+    if rc != 0:
+        pytest.skip(f"CMake found no C compiler:\n{out[-2000:]}")
+    rc, out = _run([cmake, "--build", str(build), "--config", "Release"])
+    assert rc == 0, out[-4000:]
+    found = eb.find_library(str(build))
+    assert found, f"the build made no {eb.LIBRARY_NAME}"
+    return found
+
+
+@pytest.fixture
+def bot(library):
+    with eb.Robot("loopback", library=library) as robot:
+        yield robot
+
+
+def pattern(seed):
+    """A frame whose bytes are all different from their neighbours'."""
+    period = bytes((i * 7 + seed) & 0xFF for i in range(768))
+    return period * (eb.FRAME_BYTES // len(period))
+
+
+def test_the_library_is_found_and_reports_its_version(library, monkeypatch):
+    assert eb.version(library) == "1.0.0"
+    assert eb.find_library(library) == library
+    monkeypatch.setenv("ELECTRONBOT_SDK", os.path.dirname(library))
+    assert eb.find_library() == library
+
+
+def test_a_missing_library_says_how_to_build_it(tmp_path, monkeypatch):
+    with pytest.raises(FileNotFoundError, match="cmake -B build"):
+        eb.load_library(str(tmp_path))
+    monkeypatch.setenv("ELECTRONBOT_SDK", str(tmp_path))
+    assert eb.find_library() is None
+
+
+def test_a_frame_reaches_the_robot(bot):
+    image = pattern(1)
+    bot.set_image(image)
+    bot.set_joints([1, 2, 3, 4, 5, 6], enable=True)
+    bot.sync()
+    bot.wait()
+    received, extra = bot.loopback_received()
+    assert received == image
+    assert extra[0] == 1
+    assert bot.frames == 1
+    assert bot.connected
+
+
+def test_numpy_images_go_row_by_row(bot):
+    np = pytest.importorskip("numpy")
+    image = np.frombuffer(pattern(2), np.uint8).reshape(240, 240, 3)
+    mirrored = image[:, ::-1]           # not contiguous
+    bot.set_image(mirrored)
+    bot.sync()
+    bot.wait()
+    received, _ = bot.loopback_received()
+    assert received == mirrored.tobytes()
+
+
+def test_joints_follow_the_set_points(bot):
+    bot.set_joints([10, -10, 20, -20, 30, -30], enable=True)
+    bot.sync()
+    bot.sync()          # the move shows in the next frame's status
+    bot.wait()
+    assert bot.joints() == pytest.approx([10, -10, 20, -20, 30, -30])
+    assert len(bot.extra()) == eb.EXTRA_BYTES
+
+
+def test_raw_extra_bytes(bot):
+    bot.set_extra(b"\x05\x06")
+    bot.sync()
+    bot.wait()
+    _, extra = bot.loopback_received()
+    assert extra[:2] == b"\x05\x06"
+
+
+def test_wrong_sizes_are_refused(bot):
+    with pytest.raises(ValueError):
+        bot.set_image(b"\0" * 10)
+    with pytest.raises(ValueError):
+        bot.set_joints([1, 2])
+    with pytest.raises(eb.RobotError) as e:
+        bot.set_extra(b"\0" * 33)
+    assert e.value.code == eb.ERR_INVALID
+
+
+def test_an_unknown_robot_is_an_error_that_says_so(library):
+    with pytest.raises(eb.RobotError) as e:
+        eb.Robot("nowhere", library=library)
+    assert e.value.code == eb.ERR_INVALID
+    assert "unknown robot" in str(e.value)
+
+
+def test_no_robot_on_usb(library):
+    with pytest.raises(eb.RobotError) as e:
+        eb.Robot("usb:dead:beef", library=library)
+    assert e.value.code in (eb.ERR_NOT_FOUND, eb.ERR_NOT_SUPPORTED)
+    assert str(e.value)
+
+
+def test_the_environment_picks_the_robot(library, monkeypatch):
+    monkeypatch.setenv("ELECTRONBOT_ROBOT", "loopback")
+    with eb.Robot(library=library) as robot:
+        robot.sync()
+        robot.wait()
+        assert robot.loopback_received()[0] == bytes(eb.FRAME_BYTES)
+
+
+def test_a_robot_not_connected_or_closed(library):
+    robot = eb.Robot(library=library, connect=False)
+    assert not robot.connected
+    with pytest.raises(eb.RobotError) as e:
+        robot.sync()
+    assert e.value.code == eb.ERR_NOT_CONNECTED
+    robot.close()
+    robot.close()
+    robot.disconnect()
+    assert not robot.connected
+    with pytest.raises(eb.RobotError, match="closed"):
+        robot.sync()
+
+
+def test_the_original_functions_are_there(library):
+    lib = ctypes.CDLL(library)
+    for name in ("AHK_New", "AHK_Delete", "AHK_Connect", "AHK_Disconnect", "AHK_Sync",
+                 "AHK_SetImageSrc_MatData", "AHK_SetExtraData", "AHK_GetExtraData",
+                 "AHK_GetJointAngles", "AHK_SetJointAngles"):
+        assert hasattr(lib, name), name

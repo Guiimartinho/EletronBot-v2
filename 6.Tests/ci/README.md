@@ -7,7 +7,8 @@ results as an HTML report.
 | Stage | What it does |
 |---|---|
 | `workspace` | Zephyr workspace in the `electronbot-work` volume, from `2.Firmware/electronbot-zephyr/west.yml` (Zephyr v4.5.1, CMSIS and the STM32 HAL only) |
-| `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model`, with line coverage |
+| `sdk` | The host SDK (`3.Software/electronbot-sdk`): built for Linux with coverage and tested (`ctest`) against its emulated robot, then cross-compiled for Windows x64 with MinGW-w64; the report links the Windows `electronbot.dll` and `electronbot-cli.exe` with their SHA-256 |
+| `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model`, with line coverage; the SDK's Python binding loads the `sdk` stage's library |
 | `webcam` | The webcam-follow app (`3.Software/webcam-follow`) driving its emulated robot for the 14 s scripted visit: a log, charts of where the person is and where the robot points, and an animation of what the app saw |
 | `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos and a host on a virtual USB bus, with coverage of the firmware sources (lcov) |
 | `builds` | The firmware for the real boards (`electronbot_f405`, and the ServoDrive reference board), with memory use and the `.elf`, `.bin` and `.hex` files |
@@ -21,11 +22,12 @@ results as an HTML report.
 - the minimal Zephyr SDK 1.0.1 with only the ARM toolchain (about 170 MB instead of the 2 GB full SDK);
 - Renode 1.17.1 (portable);
 - the Zephyr Python requirements;
-- the host software's packages, in their own layer: `pytest-cov`, OpenCV with the contrib modules (headless; the KCF and CSRT trackers, and the Haar detector of OpenCV 5), NumPy, Pillow and pyvirtualcam.
+- the host software's packages, in their own layer: `pytest-cov`, OpenCV with the contrib modules (headless; the KCF and CSRT trackers, and the Haar detector of OpenCV 5), NumPy, Pillow and pyvirtualcam;
+- for the host SDK, in their own layer: `libusb-1.0-0-dev` and `pkg-config`, and MinGW-w64 (C, Win32 threads) for the Windows build. The Windows build downloads the libusb source it pins (about 650 KB) once, into its build folder in `/work`.
 
 The `python` and `webcam` stages download the webcam app's face-detection model (YuNet, about 230 KB, pinned and checked against its SHA-256) once, into `/work/models`.
 
-The image takes about 2.3 GB, and the Zephyr workspace about 2 GB in its volume.
+The image takes about 2.8 GB, and the Zephyr workspace about 2 GB in its volume.
 
 ## On a Docker host
 

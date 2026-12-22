@@ -26,6 +26,9 @@ Thumbs.db
 /legacy/4.CAD-Model/ElectronBot_STLs/
 /legacy/4.CAD-Model/PCB_Componentes_STL/
 
+# Builds of the host SDK (cmake -B build, and the like)
+/3.Software/electronbot-sdk/build*/
+
 # Downloaded by 3.Software/webcam-follow/models/fetch.py
 /3.Software/webcam-follow/models/*.onnx
 /3.Software/webcam-follow/models/*.part

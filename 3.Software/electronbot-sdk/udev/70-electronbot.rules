@@ -1,0 +1,10 @@
+# ElectronBot on Linux: the user at the computer (and the plugdev group) may
+# open the robot over USB without root, and ModemManager leaves it alone (the
+# original firmware calls itself a modem, and ModemManager's probing would
+# reach the display).
+#
+#   sudo cp 70-electronbot.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+#
+# then plug the robot in again.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1001", ATTR{idProduct}=="8023", MODE="0660", GROUP="plugdev", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"

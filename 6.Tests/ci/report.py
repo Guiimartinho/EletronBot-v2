@@ -4,7 +4,8 @@
     report.py index REPORTS_DIR       REPORTS_DIR/index.html from the stage results
 
 The index reads what run-all.sh leaves in REPORTS_DIR: status/STAGE,
-python/junit.xml and coverage.json, webcam/run.json and run.webp,
+sdk/junit.xml, summary.txt and windows-x64/, python/junit.xml and
+coverage.json, webcam/run.json and run.webp,
 zephyr/twister.json and summary.txt, builds/*.memory.txt and
 renode/robot_output.xml.
 """
@@ -17,7 +18,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-STAGES = ["workspace", "python", "webcam", "zephyr", "builds", "renode", "report"]
+STAGES = ["workspace", "sdk", "python", "webcam", "zephyr", "builds", "renode", "report"]
 
 # Chart colours: the first two slots of a validated categorical palette
 # (the robot is slot 1, the person slot 2) and the light-surface inks.
@@ -70,6 +71,58 @@ def junit_summary(path):
         if case.find("failure") is not None or case.find("error") is not None:
             failed.append(f'{case.get("classname")}::{case.get("name")}')
     return total, failed
+
+
+def lcov_summary(path):
+    """[(lines|functions, percent, 'hit of total')] from `lcov --summary`."""
+    if not path.exists():
+        return []
+    return re.findall(r"(lines|functions)\.*:\s*([\d.]+%)\s*\((.*?)\)", path.read_text())
+
+
+def sdk_section(root):
+    out = root / "sdk"
+    summary = junit_summary(out / "junit.xml")
+    if summary is None:
+        return ""
+    total, failed = summary
+    passed = total["tests"] - total["failures"] - total["errors"] - total["skipped"]
+    functions = {"PASS": 0, "FAIL": 0}
+    for case in ET.parse(out / "junit.xml").getroot().iter("testcase"):
+        log = case.findtext("system-out") or ""
+        for word in functions:
+            functions[word] += len(re.findall(rf"^{word} test_", log, re.M))
+    parts = ["<h2>Host SDK</h2>",
+             "<p>The C library programs use to drive the robot, on Windows, Linux "
+             "and macOS: built here for Linux and tested against its emulated robot, "
+             "and cross-compiled for Windows.</p>",
+             f"<p>{passed} of {total['tests']} test programs passed "
+             f"({functions['PASS']} test functions passed, {functions['FAIL']} failed).</p>"]
+    if failed:
+        parts.append("<ul>" + "".join(f"<li>{esc(n)}</li>" for n in failed) + "</ul>")
+    cov = lcov_summary(out / "summary.txt")
+    if cov:
+        parts.append("<p>Coverage of the SDK sources: "
+                     + ", ".join(f"{k} <b>{v}</b> ({esc(n)})" for k, v, n in cov)
+                     + ' (<a href="sdk/coverage/index.html">details</a>).</p>')
+    win = out / "windows-x64"
+    sums = win / "SHA256SUMS"
+    if sums.exists():
+        rows = []
+        for line in sums.read_text().splitlines():
+            digest, name = line.split(maxsplit=1)
+            size = (win / name).stat().st_size if (win / name).exists() else 0
+            rows.append(f'<tr><td><a href="sdk/windows-x64/{esc(name)}">{esc(name)}</a></td>'
+                        f"<td>{size / 1024:.0f} KB</td><td><code>{esc(digest)}</code></td></tr>")
+        imports = win / "imports.txt"
+        needs = ""
+        if imports.exists():
+            dlls = re.findall(r"DLL Name:\s*(\S+)", imports.read_text())
+            needs = (f"<p>The DLL needs only what Windows 10 has: {esc(', '.join(dlls))} "
+                     "(libusb is built in).</p>") if dlls else ""
+        parts.append("<h3>Windows x64 build</h3><table><tr><th>file</th><th>size</th>"
+                     "<th>SHA-256</th></tr>" + "".join(rows) + "</table>" + needs)
+    return "".join(parts)
 
 
 def python_section(root):
@@ -327,13 +380,11 @@ def zephyr_section(root):
              "doing what the PC SDK does.</p>",
              "<table><tr><th>suite</th><th>platform</th><th>result</th><th>cases</th></tr>"
              + "".join(rows) + "</table>"]
-    summary = out / "summary.txt"
-    if summary.exists():
-        lines = re.findall(r"(lines|functions)\.*:\s*([\d.]+%)\s*\((.*?)\)", summary.read_text())
-        if lines:
-            parts.append("<p>Coverage of the firmware sources: "
-                         + ", ".join(f"{k} <b>{v}</b> ({esc(n)})" for k, v, n in lines)
-                         + ' (<a href="zephyr/coverage/index.html">details</a>).</p>')
+    lines = lcov_summary(out / "summary.txt")
+    if lines:
+        parts.append("<p>Coverage of the firmware sources: "
+                     + ", ".join(f"{k} <b>{v}</b> ({esc(n)})" for k, v, n in lines)
+                     + ' (<a href="zephyr/coverage/index.html">details</a>).</p>')
     if (out / "lcd_frame.png").exists():
         parts.append('<figure><img src="zephyr/lcd_frame.png" width="240" height="240" '
                      'alt="Image on the emulated LCD"><figcaption>The emulated LCD at the end '
@@ -393,7 +444,7 @@ def index(root):
             f"<p>Revision <code>{esc(rev)}</code>, report of {esc(now)}.</p>"
             f"<table><tr><th>stage</th><th>result</th><th>time</th><th>finished</th><th></th></tr>"
             f"{stage_rows(root)}</table>"
-            f"{python_section(root)}{webcam_section(root)}{zephyr_section(root)}"
+            f"{sdk_section(root)}{python_section(root)}{webcam_section(root)}{zephyr_section(root)}"
             f"{builds_section(root)}{renode_section(root)}"
             f"</body></html>")
     (root / "index.html").write_text(page, encoding="utf-8")

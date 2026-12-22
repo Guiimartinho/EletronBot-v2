@@ -1,0 +1,409 @@
+/*
+ * The robot handle: what the next frame holds, a thread that sends frames,
+ * and the C interface of electronbot.h.
+ *
+ * eb_sync() copies the image and the extra block into the frame in flight
+ * and wakes the sender thread; the copies the caller writes to stay as they
+ * are, so a face set once shows in every frame. Only one frame is in flight:
+ * eb_sync() first waits for the one before.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "eb_internal.h"
+#include "eb_thread.h"
+
+struct eb_robot {
+	eb_mutex lock;
+	eb_cond changed;
+	eb_thread sender;
+	struct eb_transport t;
+	struct eb_timing timing;
+	int open;          /* a transport is open and the sender runs */
+	int connected;     /* the robot answers; cleared when it goes away */
+	int busy;          /* a frame is in flight */
+	int quit;          /* the sender should stop */
+	int result;        /* of the last frame sent */
+	uint32_t frames;
+	char error[320];
+	uint8_t status[EB_EXTRA_BYTES];     /* the robot's last status block */
+	uint8_t compat_rx[EB_EXTRA_BYTES];  /* AHK_GetExtraData()'s buffer */
+	uint8_t extra[EB_EXTRA_BYTES];      /* for the next frame */
+	uint8_t tx_extra[EB_EXTRA_BYTES];   /* in flight */
+	uint8_t image[EB_FRAME_BYTES];      /* for the next frame */
+	uint8_t tx_image[EB_FRAME_BYTES];   /* in flight */
+};
+
+const char *eb_version(void)
+{
+	return EB_VERSION;
+}
+
+const char *eb_strerror(int result)
+{
+	switch (result) {
+	case EB_OK:
+		return "ok";
+	case EB_ERR_INVALID:
+		return "invalid argument";
+	case EB_ERR_NO_MEMORY:
+		return "out of memory";
+	case EB_ERR_NOT_FOUND:
+		return "no robot found";
+	case EB_ERR_ACCESS:
+		return "no permission to open the robot";
+	case EB_ERR_BUSY:
+		return "the robot is in use by another program";
+	case EB_ERR_DRIVER:
+		return "the robot's USB driver is not usable";
+	case EB_ERR_TIMEOUT:
+		return "the robot did not answer in time";
+	case EB_ERR_IO:
+		return "USB transfer failed";
+	case EB_ERR_DISCONNECTED:
+		return "the robot was disconnected";
+	case EB_ERR_NOT_CONNECTED:
+		return "not connected";
+	case EB_ERR_NOT_SUPPORTED:
+		return "not supported by this build";
+	default:
+		return "unknown error";
+	}
+}
+
+eb_robot *eb_new(void)
+{
+	eb_robot *bot = calloc(1, sizeof(*bot));
+
+	if (bot != NULL) {
+		eb_mutex_init(&bot->lock);
+		eb_cond_init(&bot->changed);
+	}
+	return bot;
+}
+
+void eb_free(eb_robot *bot)
+{
+	if (bot == NULL) {
+		return;
+	}
+	eb_disconnect(bot);
+	eb_cond_destroy(&bot->changed);
+	eb_mutex_destroy(&bot->lock);
+	free(bot);
+}
+
+static EB_THREAD_FN(sender)
+{
+	eb_robot *bot = arg;
+	uint8_t status[EB_STATUS_BYTES];
+
+	eb_mutex_lock(&bot->lock);
+	for (;;) {
+		int r;
+
+		while (!bot->busy && !bot->quit) {
+			eb_cond_wait(&bot->changed, &bot->lock);
+		}
+		if (!bot->busy) {
+			break;
+		}
+		/* The tx buffers are not touched while busy: send unlocked. */
+		eb_mutex_unlock(&bot->lock);
+		r = eb_protocol_send_frame(&bot->t, bot->tx_image, bot->tx_extra, status,
+					   &bot->timing);
+		eb_mutex_lock(&bot->lock);
+
+		if (r == EB_OK) {
+			memcpy(bot->status, status, sizeof(status));
+			bot->frames++;
+		} else {
+			snprintf(bot->error, sizeof(bot->error), "frame %u: %s",
+				 (unsigned int)bot->frames + 1, eb_strerror(r));
+			if (r == EB_ERR_DISCONNECTED) {
+				bot->connected = 0;
+			}
+		}
+		bot->result = r;
+		bot->busy = 0;
+		eb_cond_broadcast(&bot->changed);
+	}
+	eb_mutex_unlock(&bot->lock);
+	return EB_THREAD_DONE;
+}
+
+int eb_connect_transport(eb_robot *bot, const struct eb_transport *t,
+			 const struct eb_timing *timing)
+{
+	static const struct eb_timing defaults = EB_TIMING_DEFAULT;
+
+	if (bot == NULL || t == NULL) {
+		return EB_ERR_INVALID;
+	}
+	if (bot->open) {
+		eb_disconnect(bot);
+	}
+	bot->t = *t;
+	bot->timing = timing != NULL ? *timing : defaults;
+	bot->connected = 1;
+	bot->busy = 0;
+	bot->quit = 0;
+	bot->result = EB_OK;
+	bot->frames = 0;
+	bot->error[0] = '\0';
+	memset(bot->status, 0, sizeof(bot->status));
+	if (eb_thread_start(&bot->sender, sender, bot) != 0) {
+		bot->t.close(bot->t.ctx);
+		bot->connected = 0;
+		snprintf(bot->error, sizeof(bot->error), "could not start the sender thread");
+		return EB_ERR_NO_MEMORY;
+	}
+	bot->open = 1;
+	return EB_OK;
+}
+
+static int parse_usb_ids(const char *s, uint16_t *vid, uint16_t *pid)
+{
+	char *end;
+	unsigned long v = strtoul(s, &end, 16);
+	unsigned long p;
+
+	if (end == s || *end != ':' || v > 0xffff) {
+		return -1;
+	}
+	s = end + 1;
+	p = strtoul(s, &end, 16);
+	if (end == s || *end != '\0' || p > 0xffff) {
+		return -1;
+	}
+	*vid = (uint16_t)v;
+	*pid = (uint16_t)p;
+	return 0;
+}
+
+/* $ELECTRONBOT_ROBOT, or NULL. On Windows from the process environment
+ * itself: this DLL has its own C runtime, whose copy of the environment
+ * does not see what the program sets after loading it. */
+static const char *robot_from_environment(char *buf, size_t size)
+{
+#ifdef _WIN32
+	DWORD n = GetEnvironmentVariableA("ELECTRONBOT_ROBOT", buf, (DWORD)size);
+
+	return n > 0 && n < size ? buf : NULL;
+#else
+	const char *value = getenv("ELECTRONBOT_ROBOT");
+
+	if (value == NULL || value[0] == '\0') {
+		return NULL;
+	}
+	snprintf(buf, size, "%s", value);
+	return buf;
+#endif
+}
+
+int eb_connect(eb_robot *bot, const char *where)
+{
+	struct eb_transport t = { 0 };
+	uint16_t vid = EB_USB_VID, pid = EB_USB_PID;
+	char from_env[256];
+	int r;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	if (where == NULL || where[0] == '\0') {
+		where = robot_from_environment(from_env, sizeof(from_env));
+		if (where == NULL) {
+			where = "usb";
+		}
+	}
+	if (bot->open) {
+		eb_disconnect(bot);
+	}
+	bot->error[0] = '\0';
+
+	if (strcmp(where, "loopback") == 0) {
+		r = eb_loopback_open(&t, bot->error, sizeof(bot->error));
+	} else if (strcmp(where, "usb") == 0 ||
+		   (strncmp(where, "usb:", 4) == 0 && parse_usb_ids(where + 4, &vid, &pid) == 0)) {
+#ifdef EB_WITH_LIBUSB
+		r = eb_usb_open(&t, vid, pid, bot->error, sizeof(bot->error));
+#else
+		snprintf(bot->error, sizeof(bot->error),
+			 "this build of the SDK has no USB support (built without libusb)");
+		r = EB_ERR_NOT_SUPPORTED;
+#endif
+	} else {
+		snprintf(bot->error, sizeof(bot->error),
+			 "unknown robot \"%.200s\": use usb, usb:VVVV:PPPP or loopback", where);
+		r = EB_ERR_INVALID;
+	}
+	if (r != EB_OK) {
+		return r;
+	}
+	return eb_connect_transport(bot, &t, NULL);
+}
+
+static int wait_locked(eb_robot *bot)
+{
+	while (bot->busy) {
+		eb_cond_wait(&bot->changed, &bot->lock);
+	}
+	return bot->result;
+}
+
+int eb_disconnect(eb_robot *bot)
+{
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (!bot->open) {
+		eb_mutex_unlock(&bot->lock);
+		return EB_ERR_NOT_CONNECTED;
+	}
+	wait_locked(bot);
+	bot->quit = 1;
+	eb_cond_broadcast(&bot->changed);
+	eb_mutex_unlock(&bot->lock);
+
+	eb_thread_join(bot->sender);
+	bot->t.close(bot->t.ctx);
+	memset(&bot->t, 0, sizeof(bot->t));
+	bot->open = 0;
+	bot->connected = 0;
+	return EB_OK;
+}
+
+int eb_is_connected(const eb_robot *bot)
+{
+	return bot != NULL && bot->open && bot->connected;
+}
+
+const char *eb_last_error(const eb_robot *bot)
+{
+	return bot != NULL ? bot->error : "no robot handle";
+}
+
+int eb_set_image(eb_robot *bot, const uint8_t *rgb)
+{
+	if (bot == NULL || rgb == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	memcpy(bot->image, rgb, sizeof(bot->image));
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+int eb_set_joints(eb_robot *bot, const float angles[EB_JOINT_COUNT], int enable)
+{
+	if (bot == NULL || angles == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	eb_extra_pack(bot->extra, angles, enable);
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len)
+{
+	if (bot == NULL || (data == NULL && len > 0) || len > EB_EXTRA_BYTES) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (len > 0) {
+		memcpy(bot->extra, data, len);
+	}
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+int eb_sync(eb_robot *bot)
+{
+	int before;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	before = wait_locked(bot);
+	bot->result = EB_OK;
+	if (!bot->open || !bot->connected) {
+		eb_mutex_unlock(&bot->lock);
+		return before != EB_OK ? before : EB_ERR_NOT_CONNECTED;
+	}
+	memcpy(bot->tx_image, bot->image, sizeof(bot->image));
+	memcpy(bot->tx_extra, bot->extra, sizeof(bot->extra));
+	bot->busy = 1;
+	eb_cond_broadcast(&bot->changed);
+	eb_mutex_unlock(&bot->lock);
+	return before;
+}
+
+int eb_wait(eb_robot *bot)
+{
+	int r;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	r = bot->open ? wait_locked(bot) : EB_ERR_NOT_CONNECTED;
+	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
+int eb_get_joints(eb_robot *bot, float angles[EB_JOINT_COUNT])
+{
+	if (bot == NULL || angles == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	eb_extra_unpack(bot->status, angles);
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+int eb_get_extra(eb_robot *bot, uint8_t out[EB_EXTRA_BYTES])
+{
+	if (bot == NULL || out == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	memcpy(out, bot->status, sizeof(bot->status));
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+uint32_t eb_frames(const eb_robot *bot)
+{
+	return bot != NULL ? bot->frames : 0;
+}
+
+int eb_loopback_received(eb_robot *bot, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES])
+{
+	int r;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (!bot->open || bot->t.name == NULL || strcmp(bot->t.name, "loopback") != 0) {
+		r = EB_ERR_INVALID;
+	} else {
+		r = eb_loopback_peek(bot->t.ctx, rgb, extra, NULL);
+	}
+	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
+uint8_t *eb_compat_rx_block(eb_robot *bot)
+{
+	eb_mutex_lock(&bot->lock);
+	memcpy(bot->compat_rx, bot->status, sizeof(bot->status));
+	eb_mutex_unlock(&bot->lock);
+	return bot->compat_rx;
+}
