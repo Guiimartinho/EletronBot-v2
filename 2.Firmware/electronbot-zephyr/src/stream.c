@@ -14,12 +14,15 @@
  * fresh status, so the next program to connect starts in step instead of
  * finding the device stuck mid-frame. Between events the joints move on by
  * themselves (eb_robot_tick), and while no program has the robot, it shows
- * its own face, drawn in the buffer that no transfer is using (solo.h).
+ * its own face, drawn in the buffer that no transfer is using (solo.h). A
+ * transfer that is not a chunk may be a message, which gets an answer
+ * (messages.h).
  */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 #include "display.h"
+#include "messages.h"
 #include "protocol.h"
 #include "sensors.h"
 #include "solo.h"
@@ -33,6 +36,7 @@ enum buf_state {
 	BUF_FREE,
 	BUF_ARMED, /* queued for the next chunk */
 	BUF_HELD,  /* received, being processed */
+	BUF_ASKED, /* with a message that has no answer yet */
 	BUF_LCD,   /* being sent to the LCD */
 	BUF_SOLO,  /* the robot's own face is drawn in it */
 };
@@ -43,6 +47,8 @@ struct stream {
 	int chunk;            /* index of the next chunk, 0..3 */
 	bool configured;
 	bool status_pending;  /* a status packet is queued and not read yet */
+	bool asked;           /* the host waits for an answer */
+	bool answer_pending;  /* which is queued, after the status if there is one */
 };
 
 static struct stream s;
@@ -61,7 +67,9 @@ const struct eb_robot *eb_stream_robot(void)
 static void arm_free_buffer(void)
 {
 	for (int i = 0; i < EB_LINK_BUFFERS; i++) {
-		if (s.buf[i] == BUF_ARMED) {
+		/* One message at a time. If the link was reset since, the next program's first
+		 * transfer waits until the robot is done with this one. */
+		if (s.buf[i] == BUF_ARMED || s.buf[i] == BUF_ASKED) {
 			return;
 		}
 	}
@@ -84,12 +92,12 @@ static void send_status(void)
 	uint8_t status[EB_STATUS_BYTES];
 	int ret;
 
-	if (!s.configured || s.status_pending) {
+	if (!s.configured || s.status_pending || s.asked || s.answer_pending) {
 		return;
 	}
 	eb_robot_status(s.robot, status);
 	eb_sensors_status(status);
-	ret = eb_link_send_status(status, sizeof(status));
+	ret = eb_link_send(status, sizeof(status));
 	if (ret == 0) {
 		s.status_pending = true;
 	} else {
@@ -142,10 +150,26 @@ static void end_solo(void)
 	}
 }
 
+/* The next chunk is a frame's first one, whatever came before. */
+static void start_over(void)
+{
+	if (s.chunk != 0) {
+		LOG_WRN("host stopped at chunk %d, starting again at chunk 0", s.chunk);
+		stats.resyncs++;
+		s.chunk = 0;
+	}
+}
+
 static void on_chunk(const struct eb_link_event *ev)
 {
 	uint8_t *data = eb_link_buffer(ev->buf);
 
+	if (ev->err == 0 && ev->len != EB_RX_BUF_BYTES && eb_messages_take(data, ev->len)) {
+		s.buf[ev->buf] = BUF_ASKED;
+		s.asked = true;
+		start_over();
+		return;
+	}
 	if (ev->err != 0 || ev->len != EB_RX_BUF_BYTES) {
 		/* Cancelled (link reset) or not a chunk: drop it. */
 		s.buf[ev->buf] = BUF_FREE;
@@ -184,27 +208,60 @@ static void on_chunk(const struct eb_link_event *ev)
 	send_status();
 }
 
+static void on_answer(void)
+{
+	size_t len;
+	const uint8_t *answer = eb_messages_answer(&len);
+
+	for (int i = 0; i < EB_LINK_BUFFERS; i++) {
+		if (s.buf[i] == BUF_ASKED) {
+			s.buf[i] = BUF_FREE;
+		}
+	}
+	if (s.configured) {
+		arm_free_buffer();
+	}
+	if (!s.asked) {
+		return;                 /* who asked is gone */
+	}
+	eb_robot_host_waits(s.robot);
+	s.asked = false;
+	s.answer_pending = eb_link_send(answer, len) == 0;
+	if (!s.answer_pending) {
+		LOG_ERR("cannot queue an answer");
+		send_status();
+	}
+}
+
 static void on_event(const struct eb_link_event *ev)
 {
 	switch (ev->type) {
 	case EB_LINK_CONFIGURED:
 		s.configured = true;
-		s.status_pending = false;
+		s.status_pending = s.asked = s.answer_pending = false;
 		s.chunk = 0;
 		arm_free_buffer();
 		send_status();
 		break;
 	case EB_LINK_UNCONFIGURED:
 		s.configured = false;
-		s.status_pending = false;
+		s.status_pending = s.asked = s.answer_pending = false;
 		s.chunk = 0;
 		eb_robot_host_gone(s.robot);
 		break;
-	case EB_LINK_STATUS_SENT:
-		s.status_pending = false;
+	case EB_LINK_SENT:
+		if (s.status_pending) {
+			s.status_pending = false;
+		} else if (s.answer_pending) {
+			s.answer_pending = false;
+			send_status();
+		}
 		break;
 	case EB_LINK_CHUNK:
 		on_chunk(ev);
+		break;
+	case EB_LINK_ANSWER:
+		on_answer();
 		break;
 	default:
 		break;
@@ -216,11 +273,7 @@ static void on_quiet(void)
 	if (!s.configured) {
 		return;
 	}
-	if (s.chunk != 0) {
-		LOG_WRN("host stopped at chunk %d, starting again at chunk 0", s.chunk);
-		stats.resyncs++;
-		s.chunk = 0;
-	}
+	start_over();
 	/* If the host read the status but sent nothing, offer a new one. */
 	send_status();
 }
@@ -234,8 +287,13 @@ void eb_stream_run(struct eb_robot *robot)
 
 	for (;;) {
 		int64_t quiet = last + CONFIG_EB_RESYNC_TIMEOUT_MS - k_uptime_get();
-		uint32_t wait = MIN(eb_robot_tick(robot), (uint32_t)MAX(quiet, 0));
+		uint32_t wait;
 
+		if (s.asked) {
+			/* A card may take its time to write: the host is not to blame. */
+			eb_robot_host_waits(robot);
+		}
+		wait = MIN(eb_robot_tick(robot), (uint32_t)MAX(quiet, 0));
 		wait = MIN(wait, solo_tick());
 		eb_watchdog_feed();
 		if (eb_link_wait_event(&ev, K_MSEC(wait)) == 0) {

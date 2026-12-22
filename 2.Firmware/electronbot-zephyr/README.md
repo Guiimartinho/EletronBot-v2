@@ -36,6 +36,8 @@ The original leaves the last 7 of those 32 bytes at zero, in both directions. Th
 | 28 | 0 | Bits 0 to 3: the last [thing it noticed](#what-it-notices); 0: nothing yet. Bits 4 to 7: one more with each, from 15 back to 0 |
 | 29 to 31 | 0 | The acceleration forwards, to its left and up: signed, in 1/64 g. Standing still it is 0, 0, 64 |
 
+Between two frames a program may also send a **message**: which firmware is this, which clips are [on the card](#on-its-own), add this one, remove that one. The original firmware does not know them; a robot whose `bcdDevice` is 3.10 or later does. [`src/protocol.h`](src/protocol.h) describes them, and the host SDK sends them.
+
 ## USB
 
 The original DLL claims interface 0, then writes to 0x01 and reads from 0x81. It never sets a configuration and never resets the device. The host SDK looks for the interface with those two endpoints.
@@ -50,7 +52,7 @@ This firmware keeps what the programs use and drops the serial port:
 | Device class | CDC (0x02) | Given by the interface (0x00) |
 | Interfaces | 0: CDC control, interrupt endpoint 0x82; 1: CDC data, bulk 0x01 and 0x81 | 0: vendor specific (0xFF), bulk 0x01 and 0x81 |
 | bcdUSB, BOS descriptor | 2.00, none | 2.01, with Microsoft OS 2.0 descriptors |
-| bcdDevice | 2.00 | 3.00 |
+| bcdDevice | 2.00 | 3.10 |
 
 The Microsoft OS 2.0 descriptors ask Windows (8.1 and later) for WinUSB and give the robot the device interface GUID `{DF142955-4F48-4B70-8F65-8BAA37DDA6D3}`, which libusb opens it by. On Linux and macOS no driver takes a vendor-specific interface, so the program that opens the robot gets it. The original tools still find their interface and endpoints; they need the libusb-win32 driver, bound with Zadig, as before.
 
@@ -87,6 +89,20 @@ The board in the chest has a gesture sensor (PAJ7620U2) and a motion sensor (MPU
 
 The thresholds are at the top of [`src/senses.c`](src/senses.c). They were chosen on a simulated robot and wait for a real one.
 
+## On its own
+
+With no program on the PC, or no PC at all, the robot shows a face of its own (`CONFIG_EB_LIFE`, on by default). It opens its eyes, blinks, looks around, and has a whim now and then, such as a wink. It answers to [what it notices](#what-it-notices) as with [the Studio](../../3.Software/studio/README.md#use), but only with its face: the motors stay off, and the joints are free for a hand. After 5 minutes with nothing to notice it falls asleep, and half an hour later its display goes off, until a hand or somebody who moves it wakes it up.
+
+The first frame of a program takes its place. It comes back when [the program is gone](#protecting-the-robot).
+
+**It also shows your pictures and animations**, from a microSD card in the slot of its head, which the original firmware does not use:
+
+- Each one is a clip, a file that ends in `.ebc`, in the card's folder `faces`. [The Studio](../../3.Software/studio/README.md#use) makes them and sends them over USB, and so does [the host SDK](../../3.Software/electronbot-sdk/README.md#clips). Or copy them to the card in a computer.
+- One named after something the robot notices is its answer to that: `wave.ebc`, `picked_up.ebc`, `shaken.ebc`. With `wave-2.ebc`, `wave-3.ebc` and so on it chooses among them. Any other name is for its whims.
+- The card has to be FAT32 or FAT16, as those of up to 32 GB are when they are new. Larger ones come as exFAT, which it cannot read, and have to be formatted again.
+- The card can be put in or taken out at any time. The robot looks for one every 20 s, and when a program asks.
+- A clip that does not get there whole leaves the card as it was.
+
 ## Source map
 
 | File | Role |
@@ -101,6 +117,12 @@ The thresholds are at the top of [`src/senses.c`](src/senses.c). They were chose
 | `src/motion.h/.c` | [What protects the robot](#protecting-the-robot): speeds, raised arms, blocked joints |
 | `src/senses.h/.c` | [What it notices](#what-it-notices): from the sensors' readings to events. Only the arithmetic |
 | `src/sensors.h/.c` | Reads the two sensors, with Zephyr's drivers |
+| `src/life.h/.c` | What it does [on its own](#on-its-own): glances, answers, whims, sleep. Only the decisions |
+| `src/face.h/.c` | Draws the eyes, a few rows at a time: the Studio's 18 expressions |
+| `src/solo.h/.c` | Has that face, or a clip, on the display while no program sends frames |
+| `src/clip.h/.c` | Reads a clip, in pieces of any size |
+| `src/card.h/.c` | The microSD card: reads its clips, adds and removes them |
+| `src/messages.h/.c` | Answers a program's messages, in a thread of its own: a card may take its time |
 | `src/watchdog.h/.c` | The chip's independent watchdog |
 | `src/shell.c` | Debug shell on USART1 (`eb ...`) |
 | `src/main.c` | Boot order of the original |
@@ -117,13 +139,16 @@ All pins come from the original CubeMX project (`legacy/2.Firmware/ElectronBot-f
 | LCD (GC9A01) | SPI1 SCK PB3, MOSI PA7; DC PB4, RES PB6, CS PB7; backlight PA11 | 42 MHz; TX on DMA2 stream 3 channel 3, as in the original |
 | Joints | I2C1 SCL PB8, SDA PB9 | 100 kHz |
 | Gesture and motion sensors | The same I2C bus: PAJ7620U2 at 0x73, MPU6050 at 0x68 | Their interrupt lines are not wired |
+| microSD card | SDIO: D0 to D3 PC8 to PC11, CK PC12, CMD PD2 | 4 bits at 24 MHz, on DMA2 stream 6 channel 4. The original firmware does not use it |
 | Debug | USART1 TX PA9, RX PA10 | 115200 baud, console and shell |
 
 Clocks: an 8 MHz HSE, with the PLL set to 168 MHz SYSCLK and 48 MHz on the Q output.
 
+Memory: the two receive buffers and the card's blocks need the 128 KB that DMA reaches, so the threads' stacks are in the other 64 KB (CCM; `src/stacks.h`).
+
 ## Differences from the original
 
-The wire behaviour is the same, and so is what the programs see on USB ([USB](#usb) has what changes for the systems). The joints move under [the protections above](#protecting-the-robot). The other changes only matter when something goes wrong:
+The wire behaviour is the same, and so is what the programs see on USB ([USB](#usb) has what changes for the systems). The joints move under [the protections above](#protecting-the-robot), and the display is not left with the last picture when a program ends ([On its own](#on-its-own)). The other changes only matter when something goes wrong:
 
 1. **A missing joint does not freeze the head.** The original retries each I2C transfer forever, so one unplugged ServoDrive stops the LCD and USB as well. Here the retries are bounded (`CONFIG_EB_SERVO_*_ATTEMPTS`), and a joint that does not answer is marked offline and counted.
 2. **The telemetry is right when a set point is out of range.** The original keeps the servo angle and the model angle in the same field. When a set point falls outside a joint's range, no command is sent, and the previous model angle gets converted a second time. Here the two are kept apart.
@@ -132,7 +157,8 @@ The wire behaviour is the same, and so is what the programs see on USB ([USB](#u
    - `eb status` shows the stream counters, and each joint: where it is, where it was sent, blocked or not answering;
    - `eb senses` shows what the sensors measure, and the last thing the robot noticed;
    - `eb servo get|set|enable|config <joint> ...` drives one joint, including setting a new I2C ID and gains;
-   - `eb lcd fill <rrggbb>` fills the LCD;
+   - `eb lcd fill <rrggbb>` fills the LCD, and `eb face <name>` shows an expression;
+   - `eb card` shows what is on the microSD card, `eb card <event>` one of its clips, and `eb card test` writes a file, reads it back and says how fast the card is;
    - `eb watchdog` stops feeding the watchdog, to see it restart the chip.
 
 The DMA overlap matches the original: while one buffer goes to the LCD, the next chunk arrives in the other.
@@ -157,10 +183,12 @@ The CI does the same in a container: see [`6.Tests/ci`](../../6.Tests/ci).
 | Level | What | How |
 |---|---|---|
 | Reference | The original's descriptors, LCD init table and protocol layout, as read from its sources | `python -m pytest 2.Firmware/electronbot-zephyr/tests` |
-| Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 15 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
+| Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 25 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK, its own face before, between and after programs, messages between the frames, and a clip that goes to the card. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
 | Emulated servos | [`tests/safety`](tests/safety), on `native_sim`. The joint code against six emulated ServoDrives that can be anywhere, get stuck or be missing. 16 cases: random set-points, nothing jumps, arms, one frame only, the program gone and back, blocked joints, the motors off, a restart. | The same command |
 | Emulated sensors | [`tests/senses`](tests/senses), on `native_sim`. A simulated robot that stands on a table where somebody types and knocks, dances, is lifted, carried, shaken and put down; and Zephyr's own drivers reading an emulated PAJ7620U2 and MPU6050. 14 cases: no false alarms, hundreds of lifts and shakes, one gesture told from another, its own arms and waist, a sensor that is missing or stops answering, the servos on the same bus. | The same command |
-| Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus and answers on the shell; and the watchdog restarts it when it is stuck. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot` |
+| Its own face | [`tests/life`](tests/life), on `native_sim`. The drawing against the Studio's own, and hours of what the robot does with nobody there: 12 cases. The expressions are saved as an image. | The same command |
+| Emulated card | [`tests/card`](tests/card), on `native_sim`. A card that a computer wrote ([`make_card.py`](tests/card/make_card.py)), with clips made by the converter. 26 cases: every pixel of them on the emulated display, damaged files, a slow card, one that is pulled out, one that is full; and clips that come from the PC, are replaced, and are removed. | The same command |
+| Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus, shows its face and answers on the shell; and the watchdog restarts it when it is stuck. With the same card in its SDIO, it shows a clip, writes a file and reads it back. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot`, and `card.robot` with `--variable CARD:<card.img>` too |
 
 The CI runs all of them, with coverage of the firmware sources.
 

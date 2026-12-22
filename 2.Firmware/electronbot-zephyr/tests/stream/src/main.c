@@ -12,14 +12,17 @@
 #include <math.h>
 #include <string.h>
 
+#include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 #include <zephyr/usb/usb_ch9.h>
 #include <zephyr/usb/usbh.h>
 
+#include "card.h"
 #include "display.h"
 #include "joints.h"
+#include "messages.h"
 #include "protocol.h"
 #include "robot.h"
 #include "servo_bus.h"
@@ -53,6 +56,8 @@ static void engine_main(void *a, void *b, void *c)
 	zassert_ok(eb_display_set_window(0, EB_LCD_W - 1, 0, EB_LCD_H - 1));
 	zassert_ok(eb_servo_bus_init());
 	eb_robot_init(&robot);
+	eb_card_start();
+	eb_messages_start();
 	k_sem_give(&engine_ready);
 	eb_stream_run(&robot);
 }
@@ -116,6 +121,8 @@ static void *suite_setup(void)
 		s->angle = eb_joint_model_to_servo(&eb_joints[j], 0.0f);
 	}
 
+	zassert_ok(fs_mkfs(FS_FATFS, (uintptr_t)"SD:", NULL, 0));
+
 	/* The real panel starts with anything in its memory. */
 	memset(gc9a01_emul()->ram, 0xaa, sizeof(gc9a01_emul()->ram));
 	zassert_ok(host_init());
@@ -131,7 +138,7 @@ static void *suite_setup(void)
 }
 
 /* The original's packet size, IDs and strings; USB 2.01, for the BOS
- * descriptor; the class left to the interface; release 3.00. */
+ * descriptor; the class left to the interface; release 3.10. */
 ZTEST(head, test_01_device_descriptor)
 {
 	const uint8_t *got = (const uint8_t *)&udev->dev_desc;
@@ -142,7 +149,7 @@ ZTEST(head, test_01_device_descriptor)
 	zassert_equal(got[5], 0x00, "bDeviceSubClass");
 	zassert_equal(got[6], 0x00, "bDeviceProtocol");
 	zassert_mem_equal(&got[7], &legacy_usb_hs_device[7], 5, "packet size, VID, PID");
-	zassert_equal(sys_get_le16(&got[12]), 0x0300, "bcdDevice");
+	zassert_equal(sys_get_le16(&got[12]), 0x0310, "bcdDevice");
 	zassert_mem_equal(&got[14], &legacy_usb_hs_device[14], 4, "strings, configurations");
 }
 
@@ -653,6 +660,338 @@ ZTEST(head, test_15_save_the_lcd_image)
 	zassert_ok(host_sync(frame, extra, status));
 	k_msleep(50);
 	zassert_ok(gc9a01_emul_save_ppm(EB_LCD_PPM_PATH));
+}
+
+/* ------------------------------------------------ messages, from the host SDK's code */
+
+static uint8_t answer[512];
+static size_t answer_len;
+
+/* Ask, and check that there is an answer and what the robot says of it. */
+static void ask(const struct sdk_message *m, enum eb_answer result)
+{
+	zassert_equal(sdk_ask(m, answer, &answer_len), 0, "message %d has no answer", m->what);
+	zassert_equal(answer[EB_ANSWER_RESULT_OFF], result, "message %d: %d, not %d", m->what,
+		      answer[EB_ANSWER_RESULT_OFF], result);
+	zassert_between_inclusive(answer_len, EB_ANSWER_LEAST, EB_ANSWER_BYTES);
+	zassert_not_equal(answer_len % 64, 0);
+}
+
+static uint32_t value(int which)
+{
+	return sys_get_le32(&answer[EB_ANSWER_VALUES_OFF + 4 * (which - 1)]);
+}
+
+/* A clip of one picture, with no two pixels in a row alike, so it is a large one; and the
+ * picture as the display gets it. */
+#define CLIP_BYTES (12 + 6 + EB_LCD_H * EB_LCD_W / 128 * (1 + 128 * 2))
+
+static uint8_t clip[CLIP_BYTES];
+
+static void make_clip(int shade)
+{
+	uint8_t *to = clip + 18;
+
+	memcpy(clip, "EBC1", 4);
+	sys_put_le16(1, &clip[4]);
+	clip[6] = 1;
+	clip[7] = 0;
+	sys_put_le32(400, &clip[8]);
+	sys_put_le16(400, &clip[12]);
+	clip[14] = clip[15] = 0;
+	clip[16] = EB_LCD_W;
+	clip[17] = EB_LCD_H;
+	for (int i = 0; i < EB_LCD_W * EB_LCD_H; i++) {
+		uint16_t r = i % 32, g = (i / 240) % 64, b = shade;
+
+		if (i % 128 == 0) {
+			*to++ = 127;            /* 128 pixels as they are */
+		}
+		sys_put_le16(r << 11 | g << 5 | b, to);
+		to += 2;
+		frame[3 * i] = r << 3 | r >> 2;
+		frame[3 * i + 1] = g << 2 | g >> 4;
+		frame[3 * i + 2] = b << 3 | b >> 2;
+	}
+	zassert_equal_ptr(to, clip + sizeof(clip));
+}
+
+ZTEST(head, test_16_what_the_robot_says_of_itself)
+{
+	const struct sdk_message m = { .what = EB_MESSAGE_ABOUT };
+	size_t len;
+
+	ask(&m, EB_ANSWER_OK);
+	zassert_mem_equal(answer, EB_ANSWER_MAGIC, 4);
+	/* It is ready for the next thing at once. */
+	zassert_ok(host_read(status[0], EB_STATUS_BYTES, &len, K_MSEC(50)));
+	zassert_equal(len, EB_STATUS_BYTES);
+	zassert_equal(value(1), 0x030100);
+	if (IS_ENABLED(CONFIG_EB_CARD)) {
+		zassert_equal(value(2), EB_CAN_SHOW_CLIPS);
+		zassert_between_inclusive(value(3), 3500, 4096);
+		zassert_within(value(4), value(3), 40);
+	} else {
+		zassert_equal(value(2), 0);
+		zassert_equal(value(3), 0);
+		zassert_equal(value(4), 0);
+	}
+}
+
+ZTEST(head, test_17_a_clip_goes_to_the_card)
+{
+	struct sdk_message m = { .what = EB_MESSAGE_WRITE, .name = "wave.ebc", .total = CLIP_BYTES };
+	const struct sdk_message list = { .what = EB_MESSAGE_LIST };
+	struct eb_stream_stats before, after;
+
+	eb_stream_get_stats(&before);
+	make_clip(7);
+	for (int piece = 0; m.offset < CLIP_BYTES; piece++, m.offset += m.size) {
+		m.data = clip + m.offset;
+		m.size = MIN(EB_MESSAGE_DATA, CLIP_BYTES - m.offset);
+		ask(&m, IS_ENABLED(CONFIG_EB_CARD) ? EB_ANSWER_OK : EB_ANSWER_UNKNOWN);
+	}
+	ask(&list, IS_ENABLED(CONFIG_EB_CARD) ? EB_ANSWER_OK : EB_ANSWER_UNKNOWN);
+	eb_stream_get_stats(&after);
+	zassert_equal(after.bad_chunks, before.bad_chunks);
+	zassert_equal(after.chunks, before.chunks);
+#ifdef CONFIG_EB_CARD
+	zassert_equal(value(1), 1);
+	zassert_equal(value(2), 1);
+	zassert_equal(sys_get_le32(&answer[EB_ANSWER_HEAD]), CLIP_BYTES);
+	zassert_equal(answer[EB_ANSWER_HEAD + EB_ENTRY_EVENT_OFF], EB_EVENT_WAVE);
+	zassert_mem_equal(&answer[EB_ANSWER_HEAD + EB_ENTRY_LENGTH_OFF], "\x08wave.ebc", 9);
+
+	/* The program goes, and the robot shows it. */
+	k_msleep(CONFIG_EB_HOLD_MS + 1000);
+	zassert_true(robot.alone);
+	eb_solo_play(EB_EVENT_WAVE);
+	k_msleep(300);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+
+	/* A message does not end what it shows by itself. */
+	ask(&list, EB_ANSWER_OK);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+	zassert_true(robot.alone);
+	k_msleep(1000);
+	assert_own_face();
+
+	m = (struct sdk_message){ .what = EB_MESSAGE_REMOVE, .name = "wave.ebc" };
+	ask(&m, EB_ANSWER_OK);
+	ask(&m, EB_ANSWER_NOT_FOUND);
+	ask(&list, EB_ANSWER_OK);
+	zassert_equal(value(1), 0);
+#endif
+}
+
+ZTEST(head, test_18_messages_between_frames)
+{
+	static const float model[6] = { 0 };
+	const struct sdk_message about = { .what = EB_MESSAGE_ABOUT };
+	struct eb_stream_stats before, after;
+	uint8_t extra[EB_EXTRA_BYTES];
+	float measured[6];
+	size_t len;
+
+	eb_stream_get_stats(&before);
+	for (int i = 0; i < 6; i++) {
+		draw_face(frame, 3 * i, -i, 30 * i);
+		zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+		ask(&about, EB_ANSWER_OK);
+		zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+		k_msleep(20);
+		zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+	}
+	eb_stream_get_stats(&after);
+	zassert_equal(after.frames - before.frames, 12);
+	zassert_equal(after.bad_chunks, before.bad_chunks);
+	zassert_equal(after.resyncs, before.resyncs);
+
+	/* A program stops in the middle of a frame, and the next one asks first. */
+	make_extra(extra, false, model);
+	zassert_ok(host_send_chunk(frame, 0, extra, status[0]));
+	zassert_ok(host_send_chunk(frame, 1, extra, status[1]));
+	ask(&about, EB_ANSWER_OK);
+	draw_face(frame, -9, 9, 100);
+	zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+	k_msleep(20);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+
+	/* One that asks and does not wait for the answer. The next one gets its own. */
+	zassert_ok(host_read(status[0], EB_STATUS_BYTES, &len, K_SECONDS(1)));
+	memset(clip, 0, EB_MESSAGE_HEAD);
+	memcpy(clip, EB_MESSAGE_MAGIC, 4);
+	clip[EB_MESSAGE_WHAT_OFF] = EB_MESSAGE_ABOUT;
+	clip[EB_MESSAGE_NUMBER_OFF + 1] = 0xff;
+	zassert_ok(host_write(clip, EB_MESSAGE_HEAD, K_SECONDS(1)));
+	k_msleep(100);
+	ask(&about, EB_ANSWER_OK);
+	draw_face(frame, 9, 0, 10);
+	zassert_ok(host_write(clip, 0, K_SECONDS(1)));
+	zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+	k_msleep(20);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+}
+
+ZTEST(head, test_19_messages_that_make_no_sense)
+{
+	struct sdk_message m = { .what = 77 };
+	struct eb_stream_stats before, after;
+	size_t len;
+
+	ask(&m, EB_ANSWER_UNKNOWN);
+	zassert_equal(answer[EB_MESSAGE_WHAT_OFF], 77);
+
+	/* A name with no end, which goes on in the data; and more data than there is. */
+	for (int i = 0; i < 2; i++) {
+		memset(clip, 0, EB_MESSAGE_HEAD + 8);
+		memcpy(clip, EB_MESSAGE_MAGIC, 4);
+		if (i == 0) {
+			clip[EB_MESSAGE_WHAT_OFF] = EB_MESSAGE_REMOVE;
+			memset(&clip[EB_MESSAGE_NAME_OFF], 'a', EB_MESSAGE_NAME);
+			memcpy(&clip[EB_MESSAGE_HEAD], "b.ebc", 5);
+		} else {
+			clip[EB_MESSAGE_WHAT_OFF] = EB_MESSAGE_WRITE;
+			memcpy(&clip[EB_MESSAGE_NAME_OFF], "up.ebc", 6);
+			clip[EB_MESSAGE_TOTAL_OFF] = clip[EB_MESSAGE_SIZE_OFF] = 9;
+		}
+		zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+		zassert_equal(len, EB_STATUS_BYTES);
+		zassert_ok(host_write(clip, EB_MESSAGE_HEAD + 8, K_SECONDS(1)));
+		zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+		zassert_mem_equal(answer, EB_ANSWER_MAGIC, 4);
+		zassert_equal(answer[EB_ANSWER_RESULT_OFF], EB_ANSWER_WRONG);
+	}
+
+	/* Too short to be one: dropped, as anything else that is no chunk. */
+	eb_stream_get_stats(&before);
+	zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+	zassert_ok(host_write((const uint8_t *)EB_MESSAGE_MAGIC, 4, K_SECONDS(1)));
+	k_msleep(20);
+	eb_stream_get_stats(&after);
+	zassert_equal(after.bad_chunks, before.bad_chunks + 1);
+	m.what = EB_MESSAGE_ABOUT;
+	ask(&m, EB_ANSWER_OK);
+}
+
+static void find_messages(const struct k_thread *thread, void *found)
+{
+	const char *name = k_thread_name_get((k_tid_t)thread);
+
+	if (name != NULL && strcmp(name, "messages") == 0) {
+		*(k_tid_t *)found = (k_tid_t)thread;
+	}
+}
+
+/* The thread that answers them. While it is suspended, no answer comes. */
+static k_tid_t messages_thread(void)
+{
+	k_tid_t messages = NULL;
+
+	k_thread_foreach(find_messages, &messages);
+	zassert_not_null(messages);
+	return messages;
+}
+
+/* Ask, and do not wait. */
+static void ask_only(void)
+{
+	size_t len;
+
+	memset(clip, 0, EB_MESSAGE_HEAD);
+	memcpy(clip, EB_MESSAGE_MAGIC, 4);
+	clip[EB_MESSAGE_WHAT_OFF] = EB_MESSAGE_ABOUT;
+	zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+	zassert_equal(len, EB_STATUS_BYTES);
+	zassert_ok(host_write(clip, EB_MESSAGE_HEAD, K_SECONDS(1)));
+	k_msleep(5);
+}
+
+static void resume_messages(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	k_thread_resume(messages_thread());
+}
+
+static K_WORK_DELAYABLE_DEFINE(resume_later, resume_messages);
+
+static void reset_while_it_answers(bool frames)
+{
+	static const float model[6] = { 0 };
+	const struct sdk_message about = { .what = EB_MESSAGE_ABOUT };
+	struct eb_stream_stats before, after;
+	float measured[6];
+	size_t len;
+
+	eb_stream_get_stats(&before);
+	for (int i = 0; i < 9; i++) {
+		if (frames && i % 3 == 2) {
+			/* With a program's picture on the display, not the robot's own face. */
+			zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+		}
+		k_thread_suspend(messages_thread());
+		ask_only();
+		zassert_ok(host_configure(0));
+		zassert_ok(host_configure(1));
+		if (i % 3 == 0) {
+			/* Nobody gets the answer to the one that is gone. */
+			k_thread_resume(messages_thread());
+			for (int j = 0; j < 2; j++) {
+				zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+				zassert_equal(len, EB_STATUS_BYTES);
+			}
+		} else {
+			/* The next program asks before the robot is done with that. It waits. */
+			k_work_schedule(&resume_later, K_MSEC(200));
+		}
+		ask(&about, EB_ANSWER_OK);
+	}
+	eb_stream_get_stats(&after);
+	zassert_equal(after.bad_chunks, before.bad_chunks);
+}
+
+ZTEST(head, test_05b_the_link_is_reset_before_any_frame)
+{
+	reset_while_it_answers(false);
+}
+
+ZTEST(head, test_20_the_link_is_reset_while_it_answers)
+{
+	reset_while_it_answers(true);
+}
+
+/* No frames come while the host waits for an answer, and a card may take its time to write:
+ * the robot does not take the program for gone. */
+ZTEST(head, test_21_a_slow_answer)
+{
+	static const float model[6] = { 5.0f };
+	uint8_t extra[EB_EXTRA_BYTES];
+	k_tid_t messages = messages_thread();
+	size_t len;
+
+	make_extra(extra, true, model);
+	extra[EB_EXTRA_MARK_OFF] = EB_EXTRA_MARK;
+	extra[EB_EXTRA_HOLD_OFF] = 3;           /* 0.3 s */
+
+	/* Whatever the robot was at when the answer came. */
+	for (int ms = 700; ms <= 1000; ms += 60) {
+		settle(extra);
+		zassert_false(robot.alone);
+		k_thread_suspend(messages);
+		ask_only();
+		k_msleep(ms);
+		zassert_false(robot.alone);
+		zassert_true(robot.enabled);
+		k_thread_resume(messages);
+		zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+		zassert_mem_equal(answer, EB_ANSWER_MAGIC, 4);
+
+		/* From the answer on, it is the host's turn. */
+		k_msleep(280);
+		zassert_false(robot.alone);
+		k_msleep(100);
+		zassert_true(robot.alone);
+	}
 }
 
 ZTEST_SUITE(head, NULL, suite_setup, NULL, NULL, NULL);

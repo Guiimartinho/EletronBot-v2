@@ -15,7 +15,9 @@ struct fake_card {
 	bool there;
 	bool new;               /* it was not started yet */
 	int read_ms;            /* how long each reading takes */
-	int breaks_after;       /* it is pulled out after so many readings more; 0: never */
+	int breaks_after;       /* it is pulled out after so many readings and writings more;
+				 * 0: never */
+	bool may_write;         /* this test writes to it */
 
 	/* What the firmware did. */
 	uint32_t starts, reads, writes;
@@ -27,8 +29,10 @@ extern struct fake_card card;
 #define CARD_BYTES (8 * 1024 * 1024)
 extern uint8_t card_image[CARD_BYTES];
 
-/* The card as make_card.py wrote it. */
+/* The card as make_card.py wrote it, */
 void card_insert(void);
+/* and as it is now. */
+void card_insert_again(void);
 
 struct fake_screen {
 	uint8_t rgb[240 * 240 * 3];

@@ -21,8 +21,9 @@
 enum eb_link_event_type {
 	EB_LINK_CONFIGURED,   /* host selected the configuration */
 	EB_LINK_UNCONFIGURED, /* reset, disconnect or configuration 0 */
-	EB_LINK_STATUS_SENT,  /* the host read the status packet (or it was cancelled: err) */
+	EB_LINK_SENT,         /* the host read what was sent (or it was cancelled: err) */
 	EB_LINK_CHUNK,        /* an OUT transfer finished in buffer `buf` (or was cancelled: err) */
+	EB_LINK_ANSWER,       /* there is an answer to the last message (messages.h) */
 };
 
 struct eb_link_event {
@@ -38,8 +39,11 @@ int eb_link_init(void);
 /* Next event, or -EAGAIN after `timeout`. */
 int eb_link_wait_event(struct eb_link_event *ev, k_timeout_t timeout);
 
-/* Queue a status packet on the bulk IN endpoint. */
-int eb_link_send_status(const uint8_t *data, size_t len);
+/* Queue a status packet, or an answer, on the bulk IN endpoint. */
+int eb_link_send(const uint8_t *data, size_t len);
+
+/* From any thread: the event EB_LINK_ANSWER. */
+void eb_link_answered(void);
 
 /* Queue receive buffer `idx` on the bulk OUT endpoint; the transfer ends with
  * the host's short packet (224 bytes) or when the buffer is full. */

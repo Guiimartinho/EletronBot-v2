@@ -43,6 +43,11 @@ static bool started, half_started;
 void card_insert(void)
 {
 	(void)generated("card.img", card_image, sizeof(card_image));
+	card_insert_again();
+}
+
+void card_insert_again(void)
+{
 	card.there = card.new = true;
 	card.read_ms = card.breaks_after = 0;
 }
@@ -71,18 +76,23 @@ static int status(struct disk_info *disk)
 	return started ? DISK_STATUS_OK : DISK_STATUS_NOMEDIA;
 }
 
+static bool answers(const uint8_t *buf, uint32_t sector, uint32_t count)
+{
+	card.misaligned |= (uintptr_t)buf % 16 != 0;
+	if (card.breaks_after > 0 && --card.breaks_after == 0) {
+		card.there = false;
+	}
+	return card.there && !card.new && started && (sector + count) * SECTOR <= CARD_BYTES;
+}
+
 static int read(struct disk_info *disk, uint8_t *to, uint32_t sector, uint32_t count)
 {
 	ARG_UNUSED(disk);
 	card.reads++;
-	card.misaligned |= (uintptr_t)to % 16 != 0;
 	if (card.read_ms > 0) {
 		k_msleep(card.read_ms);
 	}
-	if (card.breaks_after > 0 && --card.breaks_after == 0) {
-		card.there = false;
-	}
-	if (!card.there || card.new || !started || (sector + count) * SECTOR > CARD_BYTES) {
+	if (!answers(to, sector, count)) {
 		return -EIO;
 	}
 	memcpy(to, card_image + sector * SECTOR, count * SECTOR);
@@ -92,11 +102,12 @@ static int read(struct disk_info *disk, uint8_t *to, uint32_t sector, uint32_t c
 static int write(struct disk_info *disk, const uint8_t *from, uint32_t sector, uint32_t count)
 {
 	ARG_UNUSED(disk);
-	ARG_UNUSED(from);
-	ARG_UNUSED(sector);
-	ARG_UNUSED(count);
 	card.writes++;
-	return -EIO;
+	if (!answers(from, sector, count)) {
+		return -EIO;
+	}
+	memcpy(card_image + sector * SECTOR, from, count * SECTOR);
+	return 0;
 }
 
 static int control(struct disk_info *disk, uint8_t what, void *to)

@@ -78,6 +78,13 @@ static void hear_host(struct eb_robot *r, const uint8_t extra[EB_EXTRA_BYTES])
 		     extra[EB_EXTRA_HOLD_OFF] * 100U : CONFIG_EB_HOLD_MS;
 }
 
+void eb_robot_host_waits(struct eb_robot *r)
+{
+	if (!r->alone) {
+		r->heard = k_uptime_get();
+	}
+}
+
 /* How long the host may still be quiet. */
 static int64_t wait_for_host(struct eb_robot *r)
 {

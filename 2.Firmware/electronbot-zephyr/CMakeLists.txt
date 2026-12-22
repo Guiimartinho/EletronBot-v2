@@ -11,6 +11,7 @@ target_sources(app PRIVATE
   src/main.c
   src/display.c
   src/joints.c
+  src/messages.c
   src/protocol.c
   src/robot.c
   src/senses.c

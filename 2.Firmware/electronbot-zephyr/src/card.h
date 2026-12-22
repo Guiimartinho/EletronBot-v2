@@ -6,10 +6,12 @@
  * for now and then.
  *
  * A thread of its own reads the card, ahead of who asks, because a card may take its time.
+ * A program on the PC can also list, send and remove clips (messages.h).
  */
 #ifndef ELECTRONBOT_CARD_H_
 #define ELECTRONBOT_CARD_H_
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +48,30 @@ void eb_card_close(void);
 
 void eb_card_get(struct eb_card_view *out);
 
+/*
+ * For a program on the PC. These wait for the card. They return a negative errno: -ENODEV
+ * (no card), -EINVAL (no such name can be, or not the piece that comes next), -ENOENT,
+ * -ENOSPC, or another if the card fails.
+ */
+
+/* Look for a card now. */
+bool eb_card_look(void);
+
+/* The clips from number `first` on that fit in `room` bytes, as in the answer to
+ * EB_MESSAGE_LIST (protocol.h). Returns how many; `*all` is how many there are. */
+int eb_card_list(uint32_t first, uint8_t *out, size_t room, size_t *used, uint32_t *all);
+
+int eb_card_remove(const char *name);
+
+/* A piece of a clip of `total` bytes. It appears with the last one, and only then does it
+ * take the place of one with the same name. `data` has to be aligned to 16 bytes. */
+int eb_card_write(const char *name, uint32_t offset, uint32_t total, const uint8_t *data, size_t size);
+
+/* For the shell: write a file of EB_CARD_TEST_KB, read it back, compare it and remove it. The
+ * times are in microseconds. -EILSEQ: it is not what was written. */
+#define EB_CARD_TEST_KB 64
+int eb_card_test(uint32_t *write_us, uint32_t *read_us);
+
 #else
 
 static inline void eb_card_start(void)
@@ -76,6 +102,33 @@ static inline void eb_card_used(size_t bytes)
 
 static inline void eb_card_close(void)
 {
+}
+
+static inline bool eb_card_look(void)
+{
+	return false;
+}
+
+static inline void eb_card_get(struct eb_card_view *out)
+{
+	*out = (struct eb_card_view){ 0 };
+}
+
+static inline int eb_card_list(uint32_t first, uint8_t *out, size_t room, size_t *used,
+			       uint32_t *all)
+{
+	return -ENOTSUP;
+}
+
+static inline int eb_card_remove(const char *name)
+{
+	return -ENOTSUP;
+}
+
+static inline int eb_card_write(const char *name, uint32_t offset, uint32_t total,
+				const uint8_t *data, size_t size)
+{
+	return -ENOTSUP;
 }
 
 #endif

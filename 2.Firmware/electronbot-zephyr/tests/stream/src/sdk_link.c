@@ -3,6 +3,7 @@
  * protocol code sends, Zephyr's host stack carries.
  */
 #include <errno.h>
+#include <string.h>
 
 #include <zephyr/kernel.h>
 
@@ -54,5 +55,25 @@ int sdk_send_frame(const uint8_t *frame, const float joints[6], bool enable, flo
 	if (r == EB_OK) {
 		eb_extra_unpack(status, measured);
 	}
+	return r;
+}
+
+int sdk_ask(const struct sdk_message *message, uint8_t answer[512], size_t *len)
+{
+	static const struct eb_timing timing = EB_TIMING_DEFAULT;
+	static struct eb_answer got;
+	static uint16_t number;
+	const struct eb_message m = {
+		.what = message->what,
+		.offset = message->offset,
+		.total = message->total,
+		.name = message->name,
+		.data = message->data,
+		.size = message->size,
+	};
+	int r = eb_protocol_ask(&usb, &m, ++number, &got, &timing);
+
+	memcpy(answer, got.bytes, sizeof(got.bytes));
+	*len = got.len;
 	return r;
 }

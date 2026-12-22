@@ -10,17 +10,21 @@
 | Resync after a host restart in the middle of a frame | Works | `tests/stream` |
 | Protections: top speeds, raised arms open, blocked joints, rest when the host is gone | Work | `tests/safety`: 16 cases, with 50,000 random movements; `tests/stream` runs with and without them |
 | What it notices: hands, being lifted, put down and shaken | Works on a simulated robot | `tests/senses`: no false alarm in 200 minutes on tables where somebody types or knocks, or where it dances; 298 of 300 lifts noticed and all of those put down again; 300 of 300 shakes. Zephyr's drivers read emulated chips, with the board's orientation |
+| A face of its own while no program sends one: it blinks, looks at a hand, falls asleep, dims the display | Works | `tests/life`: 12 cases, days of its life in a few seconds; `tests/stream`: programs come and go 40 times, and the display never shows half of one and half of the other |
+| Clips from the microSD card, instead of the face | Work on simulated cards | `tests/card`: pixel by pixel on the emulated panel; cards that are slow, go away, are swapped, or have files that are no clips. `tests/renode`: the STM32's own SDIO and DMA drivers read a FAT32 card and write to it, on models of both |
+| Messages from the PC: the firmware's version, the card, and clips that are listed, sent and removed | Work | `tests/stream` with the SDK's own protocol code: between frames, with a slow answer, or with a link that is reset while it answers; `tests/card`: a clip that does not arrive whole, or does not fit, leaves the card as it was |
 | Watchdog | Restarts a stuck firmware | Renode |
 | Board pins and clocks | Same as the original CubeMX project | Checked against `ElectronBot-fw.ioc` |
-| Builds for `electronbot_f405` | Yes | Zephyr 4.5.1, SDK 1.0.1: about 127 KB of flash (12%), 113 KB of RAM (87%) |
-| Boots on an emulated STM32F405 | Yes | Renode (`tests/renode`): LCD lines, shell, empty I2C bus |
-| Line coverage of the firmware sources | 92% (94% of functions) | Twister + lcov in the CI |
+| Builds for `electronbot_f405` | Yes | Zephyr 4.5.1, SDK 1.0.1: about 166 KB of flash (16%), 120 KB of RAM (94%) and 7 KB of the core-coupled RAM (11%) |
+| Boots on an emulated STM32F405 | Yes | Renode (`tests/renode`): LCD lines, shell, empty I2C bus, no card and a card. On it, with a card that is read and written, no thread uses more than 52% of its stack |
+| Line coverage of the firmware sources | 96% (97% of functions) | Twister + lcov in the CI |
 | Flashed on the real head | **Not yet** | Needs the hardware: see `6.Tests/bring-up` |
 
 **Not covered by emulation:**
 - the OTG HS controller with the ULPI PHY (Renode has no model of it, and `native_sim` uses a virtual controller);
 - the real SPI timing at 42 MHz;
 - the electrical I2C bus;
+- real microSD cards: how fast they are, and whether each one works at 24 MHz with the board's wires;
 - what the gesture sensor recognises, and how a real hand holds and shakes the robot.
 
 **Chosen, not measured:** the joints' top speeds, and how far (10° of the servo, or 40% of its range) and how long (1.2 s) a joint has to be away from its set-point to count as blocked. A servo that is slow, or not calibrated, may need more. So are the thresholds that tell a hand from a table (`src/senses.c`). Which way the sensors point comes from the board's layout, the CAD model and their datasheets.

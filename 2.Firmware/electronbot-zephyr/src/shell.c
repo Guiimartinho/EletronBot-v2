@@ -283,6 +283,21 @@ static int cmd_card(const struct shell *sh, size_t argc, char **argv)
 	struct eb_card_view v;
 
 	eb_card_get(&v);
+	if (argc > 1 && strcmp(argv[1], "test") == 0) {
+		uint32_t write_us, read_us;
+		int ret = eb_card_test(&write_us, &read_us);
+
+		if (ret != 0) {
+			shell_error(sh, ret == -ENODEV ? "no card, or not one with a FAT file system" :
+				    ret == -EILSEQ ? "the card does not give back what it is given" :
+				    "the card does not take it (%d)", ret);
+			return ret;
+		}
+		shell_print(sh, "ok: %u KB written at %u KB/s, and read back at %u KB/s",
+			    EB_CARD_TEST_KB, EB_CARD_TEST_KB * 1000000 / MAX(write_us, 1),
+			    EB_CARD_TEST_KB * 1000000 / MAX(read_us, 1));
+		return 0;
+	}
 	if (argc > 1) {
 		int event = 0;
 
@@ -376,7 +391,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
 	SHELL_COND_CMD_ARG(CONFIG_EB_LIFE, face, NULL, "[expression]", cmd_face, 1, 1),
-	SHELL_COND_CMD_ARG(CONFIG_EB_CARD, card, NULL, "[event]", cmd_card, 1, 1),
+	SHELL_COND_CMD_ARG(CONFIG_EB_CARD, card, NULL, "[event|other|test]", cmd_card, 1, 1),
 	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",
 		  cmd_watchdog),
 	SHELL_SUBCMD_SET_END);

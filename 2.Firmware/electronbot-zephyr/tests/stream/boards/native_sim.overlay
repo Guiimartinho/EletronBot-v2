@@ -15,6 +15,14 @@
 		};
 	};
 
+	/* The microSD card, 4 MB. */
+	card {
+		compatible = "zephyr,ram-disk";
+		disk-name = "SD";
+		sector-size = <512>;
+		sector-count = <8192>;
+	};
+
 	lcd_spi: spi@eb000 {
 		compatible = "zephyr,spi-emul-controller";
 		reg = <0xeb000 0x100>;

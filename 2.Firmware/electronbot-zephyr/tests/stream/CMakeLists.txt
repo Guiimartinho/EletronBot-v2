@@ -35,8 +35,10 @@ target_sources(app PRIVATE
   src/servo_emul.c
   ${FW}/src/display.c
   ${FW}/src/joints.c
+  ${FW}/src/messages.c
   ${FW}/src/protocol.c
   ${FW}/src/robot.c
+  ${FW}/src/senses.c
   ${FW}/src/servo_bus.c
   ${FW}/src/stream.c
   ${FW}/src/usb_link.c
@@ -45,6 +47,7 @@ target_sources(app PRIVATE
 target_sources_ifdef(CONFIG_EB_SAFETY app PRIVATE ${FW}/src/motion.c)
 target_sources_ifdef(CONFIG_EB_LIFE app PRIVATE
   ${FW}/src/clip.c ${FW}/src/face.c ${FW}/src/life.c ${FW}/src/solo.c)
+target_sources_ifdef(CONFIG_EB_CARD app PRIVATE ${FW}/src/card.c)
 
 # The host SDK's protocol code as the PC (sdk_link.c), so the SDK and the
 # firmware are checked against each other. Its headers stay out of the other

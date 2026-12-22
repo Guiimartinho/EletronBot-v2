@@ -1,9 +1,12 @@
 /*
- * Reading the card, with Zephyr's FAT file system.
+ * The card, with Zephyr's FAT file system.
  *
  * Two blocks go round between this file's thread, which fills them, and the display's, which
  * empties them. Each belongs to the reading that asked for it (`turn`), so what is left of
  * the last one is not taken for the next.
+ *
+ * A clip from the PC is written by the messages' thread (messages.c), under another name
+ * until it is whole, so one that does not arrive leaves the old one as it was.
  */
 #include <ctype.h>
 #include <string.h>
@@ -13,14 +16,17 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/storage/disk_access.h>
+#include <zephyr/sys/byteorder.h>
 
 #include "card.h"
+#include "protocol.h"
 #include "stacks.h"
 
 LOG_MODULE_REGISTER(eb_card, CONFIG_EB_LOG_LEVEL);
 
 #define DISK        "SD"
 #define FOLDER      "/SD:/faces"
+#define ARRIVING    FOLDER "/~arriving.tmp"
 #define SUFFIX      ".ebc"
 #define LOOK_AGAIN  K_SECONDS(CONFIG_EB_CARD_RETRY_S)
 
@@ -51,7 +57,8 @@ static uint32_t turn;
 static struct block *reading;
 static size_t used;
 
-/* For the thread. */
+/* For whom uses the file system: this file's thread, and the messages'. */
+static K_MUTEX_DEFINE(lock);
 static FATFS fat;
 static struct fs_mount_t mount = { .type = FS_FATFS, .fs_data = &fat, .mnt_point = "/SD:" };
 static struct eb_card_view view;
@@ -59,6 +66,15 @@ static struct fs_file_t file;
 static bool open;
 static uint32_t file_turn;
 static bool telling;            /* the reader has not been told of the file's end */
+static char path[sizeof(FOLDER) + MAX_FILE_NAME + 2];
+
+/* A clip on its way from the PC. */
+static struct {
+	bool open;
+	struct fs_file_t file;
+	char name[EB_MESSAGE_NAME];
+	uint32_t at, total;
+} arriving;
 
 EB_STACK_DEFINE(stack, CONFIG_EB_CARD_STACK_SIZE);
 static struct k_thread thread;
@@ -132,7 +148,7 @@ void eb_card_get(struct eb_card_view *out)
 	*out = view;
 }
 
-/* ------------------------------------------------------------- the thread */
+/* ------------------------------------------------------------- the file system */
 
 static bool same_text(const char *a, const char *b, size_t len)
 {
@@ -144,14 +160,14 @@ static bool same_text(const char *a, const char *b, size_t len)
 	return true;
 }
 
-/* What a file of the folder is for: an event, EB_EVENT_NONE for now and then, or -1 if it is
+/* What a file of this name is for: an event, EB_EVENT_NONE for now and then, or -1 if it is
  * not a clip. */
-static int purpose(const struct fs_dirent *entry)
+static int purpose(const char *file_name)
 {
-	size_t len = strlen(entry->name), suffix = strlen(SUFFIX);
+	size_t len = strlen(file_name), suffix = strlen(SUFFIX);
 
-	if (entry->type != FS_DIR_ENTRY_FILE || entry->name[0] == '.' || len <= suffix ||
-	    !same_text(entry->name + len - suffix, SUFFIX, suffix)) {
+	if (file_name[0] == '.' || len <= suffix ||
+	    !same_text(file_name + len - suffix, SUFFIX, suffix)) {
 		return -1;
 	}
 	len -= suffix;
@@ -160,45 +176,78 @@ static int purpose(const struct fs_dirent *entry)
 		size_t n = strlen(name);
 
 		/* "wave", "wave-2" and "wave 2", but not "waves". */
-		if (len >= n && same_text(entry->name, name, n) &&
-		    (len == n || (!isalpha((unsigned char)entry->name[n]) && entry->name[n] != '_'))) {
+		if (len >= n && same_text(file_name, name, n) &&
+		    (len == n || (!isalpha((unsigned char)file_name[n]) && file_name[n] != '_'))) {
 			return e;
 		}
 	}
 	return EB_EVENT_NONE;
 }
 
-/* Go through the folder. With `event` >= 0, stop at its clip number `which`, whose name is
- * then in `path`; else count them all. */
-static int look_through(int event, int which, char *path, size_t size)
+/* Show each clip of the folder to `see`, until it returns false. */
+static int look_through(bool (*see)(const struct fs_dirent *clip, enum eb_event event, void *arg),
+			void *arg)
 {
 	static struct fs_dirent entry;
 	struct fs_dir_t folder;
-	uint8_t clips[EB_EVENTS] = { 0 };
+	bool more = true;
 	int ret;
 
 	fs_dir_t_init(&folder);
 	ret = fs_opendir(&folder, FOLDER);
 	if (ret != 0) {
 		/* A card with no such folder is a card all the same. */
-		return ret == -ENOENT && event < 0 ? 0 : ret;
+		return ret == -ENOENT ? 0 : ret;
 	}
-	while ((ret = fs_readdir(&folder, &entry)) == 0 && entry.name[0] != '\0') {
-		int is_for = purpose(&entry);
+	while (more && (ret = fs_readdir(&folder, &entry)) == 0 && entry.name[0] != '\0') {
+		int event = purpose(entry.name);
 
-		if (is_for < 0) {
-			continue;
+		if (event >= 0 && entry.type == FS_DIR_ENTRY_FILE) {
+			more = see(&entry, event, arg);
 		}
-		if (is_for == event && clips[is_for] == which) {
-			snprintk(path, size, FOLDER "/%s", entry.name);
-			(void)fs_closedir(&folder);
-			return 0;
-		}
-		clips[is_for] = MIN(clips[is_for] + 1, UINT8_MAX);
 	}
 	(void)fs_closedir(&folder);
-	if (event >= 0) {
-		return ret != 0 ? ret : -ENOENT;
+	return ret;
+}
+
+static bool count(const struct fs_dirent *clip, enum eb_event event, void *arg)
+{
+	uint8_t *clips = arg;
+
+	ARG_UNUSED(clip);
+	clips[event] = MIN(clips[event] + 1, UINT8_MAX);
+	return true;
+}
+
+struct search {
+	enum eb_event event;
+	int which;
+	bool found;             /* and its name is in `path` */
+};
+
+static bool find(const struct fs_dirent *clip, enum eb_event event, void *arg)
+{
+	struct search *s = arg;
+
+	if (event != s->event || s->which-- > 0) {
+		return true;
+	}
+	snprintk(path, sizeof(path), FOLDER "/%s", clip->name);
+	s->found = true;
+	return false;
+}
+
+/* What there is on the card. */
+static int take_stock(void)
+{
+	uint8_t clips[EB_EVENTS] = { 0 };
+	struct fs_statvfs stat;
+	int ret = fs_statvfs(mount.mnt_point, &stat);
+
+	if (ret == 0) {
+		view.size_kb = (uint32_t)((uint64_t)stat.f_frsize * stat.f_blocks / 1024);
+		view.free_kb = (uint32_t)((uint64_t)stat.f_frsize * stat.f_bfree / 1024);
+		ret = look_through(count, clips);
 	}
 	if (ret == 0) {
 		memcpy(view.clips, clips, sizeof(view.clips));
@@ -211,6 +260,14 @@ static void close_file(void)
 	if (open) {
 		(void)fs_close(&file);
 		open = false;
+	}
+}
+
+static void forget_arriving(void)
+{
+	if (arriving.open) {
+		(void)fs_close(&arriving.file);
+		arriving.open = false;
 	}
 }
 
@@ -227,6 +284,7 @@ static void lose(int why)
 {
 	LOG_WRN("the card does not answer (%d)", why);
 	close_file();
+	forget_arriving();
 	memset(&view, 0, sizeof(view));
 	(void)fs_unmount(&mount);
 	turn_off();
@@ -234,7 +292,6 @@ static void lose(int why)
 
 static void look_for_card(void)
 {
-	struct fs_statvfs stat;
 	int ret = fs_mount(&mount);
 
 	if (ret != 0) {
@@ -243,12 +300,7 @@ static void look_for_card(void)
 		turn_off();
 		return;
 	}
-	ret = fs_statvfs(mount.mnt_point, &stat);
-	if (ret == 0) {
-		view.size_kb = (uint32_t)((uint64_t)stat.f_frsize * stat.f_blocks / 1024);
-		view.free_kb = (uint32_t)((uint64_t)stat.f_frsize * stat.f_bfree / 1024);
-		ret = look_through(-1, 0, NULL, 0);
-	}
+	ret = take_stock();
 	if (ret != 0) {
 		lose(ret);
 		return;
@@ -273,9 +325,11 @@ static void check_card(void)
 	}
 }
 
+/* ------------------------------------------------------------- the thread */
+
 static void obey(const struct request *request)
 {
-	static char path[sizeof(FOLDER) + MAX_FILE_NAME + 2];
+	struct search search = { request->event, request->which };
 	struct block *block;
 	int ret = 0;
 
@@ -291,8 +345,8 @@ static void obey(const struct request *request)
 		close_file();
 		if (request->order == ORDER_OPEN && view.mounted) {
 			view.read = view.read_us = 0;
-			ret = look_through(request->event, request->which, path, sizeof(path));
-			if (ret == 0) {
+			ret = look_through(find, &search);
+			if (search.found) {
 				fs_file_t_init(&file);
 				ret = fs_open(&file, path, FS_O_READ);
 				open = ret == 0;
@@ -330,25 +384,25 @@ static void read_ahead(void)
 
 static void run(void *a, void *b, void *c)
 {
-	struct request request;
-
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
 	for (;;) {
-		if (!view.mounted) {
-			look_for_card();
-		}
-		if (k_sem_take(&wake, LOOK_AGAIN) != 0) {
-			if (view.mounted) {
-				check_card();
+		struct request request;
+		bool woken;
+
+		(void)eb_card_look();
+		woken = k_sem_take(&wake, LOOK_AGAIN) == 0;
+		(void)k_mutex_lock(&lock, K_FOREVER);
+		if (woken) {
+			if (k_msgq_get(&requests, &request, K_NO_WAIT) == 0) {
+				obey(&request);
 			}
-			continue;
+			read_ahead();
+		} else if (view.mounted) {
+			check_card();
 		}
-		if (k_msgq_get(&requests, &request, K_NO_WAIT) == 0) {
-			obey(&request);
-		}
-		read_ahead();
+		(void)k_mutex_unlock(&lock);
 	}
 }
 
@@ -365,3 +419,281 @@ void eb_card_start(void)
 			K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 	(void)k_thread_name_set(&thread, "card");
 }
+
+/* ------------------------------------------------------------- for the PC */
+
+bool eb_card_look(void)
+{
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	if (!view.mounted) {
+		look_for_card();
+	}
+	(void)k_mutex_unlock(&lock);
+	return view.mounted;
+}
+
+/* Whether there is a card now. The last one may have been taken out, or swapped. */
+static bool ready(void)
+{
+	if (view.mounted) {
+		check_card();
+	}
+	return eb_card_look();
+}
+
+/* An error of the card itself is the end of it. */
+static int judge(int ret)
+{
+	if (ret == -EIO) {
+		lose(ret);
+	}
+	return ret;
+}
+
+struct listing {
+	uint8_t *out;
+	size_t room, used;
+	uint32_t first, all;
+	int here;
+	bool full;
+};
+
+static bool list(const struct fs_dirent *clip, enum eb_event event, void *arg)
+{
+	struct listing *l = arg;
+	size_t len = strlen(clip->name);
+	uint8_t *out = l->out + l->used;
+
+	if (l->all++ < l->first || l->full) {
+		return true;
+	}
+	if (l->used + EB_ENTRY_NAME_OFF + len > l->room) {
+		l->full = true;
+		return true;
+	}
+	sys_put_le32(clip->size, out);
+	out[EB_ENTRY_EVENT_OFF] = event;
+	out[EB_ENTRY_LENGTH_OFF] = len;
+	memcpy(out + EB_ENTRY_NAME_OFF, clip->name, len);
+	l->used += EB_ENTRY_NAME_OFF + len;
+	l->here++;
+	return true;
+}
+
+int eb_card_list(uint32_t first, uint8_t *out, size_t room, size_t *used, uint32_t *all)
+{
+	struct listing l = { .out = out, .room = room, .first = first };
+	int ret = -ENODEV;
+
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	if (ready()) {
+		ret = judge(look_through(list, &l));
+	}
+	(void)k_mutex_unlock(&lock);
+	*used = l.used;
+	*all = l.all;
+	return ret != 0 ? ret : l.here;
+}
+
+int eb_card_remove(const char *name)
+{
+	int ret = -ENODEV;
+
+	if (purpose(name) < 0 || strpbrk(name, "/\\:") != NULL) {
+		return -EINVAL;
+	}
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	if (ready()) {
+		close_file();           /* it may be this one */
+		snprintk(path, sizeof(path), FOLDER "/%s", name);
+		ret = fs_unlink(path);
+		if (ret == 0) {
+			ret = take_stock();
+		}
+		ret = judge(ret);
+	}
+	(void)k_mutex_unlock(&lock);
+	return ret;
+}
+
+/* A name that any computer can read, too. */
+static bool good_name(const char *name)
+{
+	if (purpose(name) < 0 || strlen(name) >= EB_MESSAGE_NAME || name[0] == ' ') {
+		return false;
+	}
+	for (const char *c = name; *c != '\0'; c++) {
+		if (!isalnum((unsigned char)*c) && strchr(" _-.()", *c) == NULL) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static int begin_arriving(const char *name, uint32_t total)
+{
+	int ret;
+
+	forget_arriving();
+	if (!ready()) {
+		return -ENODEV;
+	}
+	ret = fs_mkdir(FOLDER);
+	if (ret == 0 || ret == -EEXIST) {
+		/* What is left of one that did not arrive. */
+		ret = fs_unlink(ARRIVING);
+	}
+	if (ret == 0 || ret == -ENOENT) {
+		ret = take_stock();
+	}
+	if (ret == 0 && total / 1024 >= view.free_kb) {
+		return -ENOSPC;
+	}
+	if (ret == 0) {
+		fs_file_t_init(&arriving.file);
+		ret = fs_open(&arriving.file, ARRIVING, FS_O_CREATE | FS_O_WRITE);
+		arriving.open = ret == 0;
+	}
+	strcpy(arriving.name, name);
+	arriving.at = 0;
+	arriving.total = total;
+	return ret == -EACCES ? -ENOSPC : ret;  /* no room for its name */
+}
+
+static int end_arriving(void)
+{
+	int ret = fs_close(&arriving.file);
+
+	arriving.open = false;
+	if (ret == 0) {
+		close_file();           /* it may be the one that this one takes the place of */
+		snprintk(path, sizeof(path), FOLDER "/%s", arriving.name);
+		ret = fs_rename(ARRIVING, path);
+	}
+	return ret != 0 ? ret : take_stock();
+}
+
+static int write_piece(const char *name, uint32_t offset, uint32_t total, const uint8_t *data,
+		       size_t size)
+{
+	ssize_t written;
+
+	if (offset == 0) {
+		int ret = begin_arriving(name, total);
+
+		if (ret != 0) {
+			return ret;
+		}
+	} else if (!arriving.open || offset != arriving.at || total != arriving.total ||
+		   strcmp(name, arriving.name) != 0) {
+		return -EINVAL;
+	}
+	written = fs_write(&arriving.file, data, size);
+	if (written < 0) {
+		return (int)written;
+	}
+	if ((size_t)written < size) {
+		forget_arriving();
+		(void)fs_unlink(ARRIVING);
+		return -ENOSPC;
+	}
+	arriving.at += size;
+	return arriving.at < total ? 0 : end_arriving();
+}
+
+int eb_card_write(const char *name, uint32_t offset, uint32_t total, const uint8_t *data, size_t size)
+{
+	int ret;
+
+	if (!good_name(name) || size == 0 || offset > total || size > total - offset) {
+		return -EINVAL;
+	}
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	ret = judge(write_piece(name, offset, total, data, size));
+	(void)k_mutex_unlock(&lock);
+	return ret;
+}
+
+#ifdef CONFIG_EB_SHELL
+
+/* A block of the test's file: numbers that do not repeat. */
+static void fill(uint8_t *data, uint32_t block)
+{
+	uint32_t number = block * CONFIG_EB_CARD_BLOCK + 1;
+
+	for (size_t i = 0; i < CONFIG_EB_CARD_BLOCK; i += 4) {
+		number = number * 1664525U + 1013904223U;
+		sys_put_le32(number, &data[i]);
+	}
+}
+
+static int test_file(uint8_t *data, uint32_t *write_us, uint32_t *read_us)
+{
+	const uint32_t blocks = EB_CARD_TEST_KB * 1024 / CONFIG_EB_CARD_BLOCK;
+	int ret = 0;
+
+	*write_us = *read_us = 0;
+	for (uint32_t i = 0; i < 2 * blocks && ret == 0; i++) {
+		bool reading = i >= blocks;
+		uint32_t start, us;
+		ssize_t done;
+
+		if (i == 0 || i == blocks) {
+			forget_arriving();
+			fs_file_t_init(&arriving.file);
+			ret = fs_open(&arriving.file, ARRIVING,
+				      reading ? FS_O_READ : FS_O_CREATE | FS_O_WRITE);
+			arriving.open = ret == 0;
+			if (ret != 0) {
+				break;
+			}
+		}
+		if (!reading) {
+			fill(data, i);
+		}
+		start = k_cycle_get_32();
+		done = reading ? fs_read(&arriving.file, data, CONFIG_EB_CARD_BLOCK) :
+				 fs_write(&arriving.file, data, CONFIG_EB_CARD_BLOCK);
+		us = k_cyc_to_us_near32(k_cycle_get_32() - start);
+		*(reading ? read_us : write_us) += us;
+		if (done != CONFIG_EB_CARD_BLOCK) {
+			ret = done < 0 ? (int)done : -ENOSPC;
+		} else if (reading) {
+			uint32_t number = (i - blocks) * CONFIG_EB_CARD_BLOCK + 1;
+
+			for (size_t at = 0; at < CONFIG_EB_CARD_BLOCK; at += 4) {
+				number = number * 1664525U + 1013904223U;
+				if (sys_get_le32(&data[at]) != number) {
+					ret = -EILSEQ;
+				}
+			}
+		}
+	}
+	forget_arriving();
+	return ret;
+}
+
+int eb_card_test(uint32_t *write_us, uint32_t *read_us)
+{
+	struct block *block;
+	int ret = -ENODEV;
+
+	(void)k_mutex_lock(&lock, K_FOREVER);
+	forget_arriving();
+	if (ready()) {
+		ret = fs_mkdir(FOLDER);
+		if (ret == 0 || ret == -EEXIST) {
+			ret = k_msgq_get(&empty, &block, K_NO_WAIT);
+		}
+		if (ret == 0) {
+			ret = test_file(block->data, write_us, read_us);
+			(void)k_msgq_put(&empty, &block, K_NO_WAIT);
+			(void)fs_unlink(ARRIVING);
+		}
+		ret = judge(ret);
+	}
+	(void)k_mutex_unlock(&lock);
+	return ret;
+}
+
+#endif

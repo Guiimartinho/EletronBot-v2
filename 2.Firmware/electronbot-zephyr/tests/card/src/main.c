@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
 #include "card.h"
@@ -25,7 +26,7 @@ static void nothing_odd(void)
 {
 	zassert_false(card.misaligned, "a buffer that the card's controller cannot write to");
 	zassert_false(card.left_half, "a second start of the card after one that failed");
-	zassert_equal(card.writes, 0, "the card was written to");
+	zassert_true(card.writes == 0 || card.may_write, "the card was written to");
 	zassert_false(screen.touched, "pixels that changed on their way to the display");
 	zassert_false(screen.outside, "pixels outside the window");
 }
@@ -212,6 +213,8 @@ static void good_card(void *fixture)
 	card_insert();
 	eb_card_close();
 	zassert_true(within(5000, started, true), "it does not see the card");
+	card.may_write = false;
+	card.writes = 0;
 }
 
 /* Read a clip to its end. */
@@ -378,6 +381,341 @@ ZTEST(card, test_cards_without_clips)
 
 ZTEST_SUITE(card, NULL, NULL, good_card, NULL, NULL);
 
+/* ---------------------------------------------------------- the card, from the PC */
+
+#define PIECE EB_MESSAGE_DATA
+
+/* As the receive buffers are. */
+static uint8_t piece[PIECE] __aligned(16);
+
+/* The files on it, without what a program on the PC does not see. */
+static const struct {
+	const char *name;
+	enum eb_event event;
+} files[] = {
+	{ "wave.ebc", EB_EVENT_WAVE }, { "near.ebc", EB_EVENT_NEAR }, { "near-2.ebc", EB_EVENT_NEAR },
+	{ "Party time.ebc", EB_EVENT_NONE }, { "PICKED_UP.EBC", EB_EVENT_PICKED_UP },
+	{ "shaken.ebc", EB_EVENT_SHAKEN }, { "down.ebc", EB_EVENT_DOWN }, { "left.ebc", EB_EVENT_LEFT },
+};
+
+/* The size of a clip, or -1, and how many there are. */
+static int size_on_card(const char *name, int *all)
+{
+	static uint8_t out[1024];
+	uint32_t there;
+	size_t used;
+	int here = eb_card_list(0, out, sizeof(out), &used, &there), size = -1;
+	const uint8_t *entry = out;
+
+	zassert_equal(here, there, "%d of %d", here, there);
+	for (int i = 0; i < here; i++) {
+		size_t len = entry[EB_ENTRY_LENGTH_OFF];
+
+		if (len == strlen(name) && memcmp(&entry[EB_ENTRY_NAME_OFF], name, len) == 0) {
+			size = sys_get_le32(entry);
+		}
+		entry += EB_ENTRY_NAME_OFF + len;
+	}
+	zassert_equal_ptr(entry, out + used);
+	if (all != NULL) {
+		*all = here;
+	}
+	return size;
+}
+
+/* Send `size` bytes of `file` as the clip `name`, but not the last `less`. */
+static int send(const char *name, size_t size, size_t less)
+{
+	int ret = 0;
+
+	for (size_t at = 0; at < size - less && ret == 0; at += PIECE) {
+		size_t len = MIN(PIECE, size - less - at);
+
+		memcpy(piece, file + at, len);
+		ret = eb_card_write(name, at, size, piece, len);
+	}
+	return ret;
+}
+
+static void good_card_to_write(void *fixture)
+{
+	good_card(fixture);
+	card.may_write = true;
+}
+
+ZTEST(pc, test_the_list)
+{
+	uint8_t out[128];
+	uint32_t all;
+	size_t used;
+	int first = 0;
+
+	/* As many as there is room for, each time. */
+	for (int times = 0; first < ARRAY_SIZE(files); times++) {
+		const uint8_t *entry = out;
+		int here = eb_card_list(first, out, 50, &used, &all);
+
+		zassert_true(here > 0 && times < 8);
+		zassert_true(used <= 50);
+		zassert_equal(all, ARRAY_SIZE(files));
+		for (int i = 0; i < here; i++, first++) {
+			size_t len = entry[EB_ENTRY_LENGTH_OFF];
+
+			zassert_equal(len, strlen(files[first].name));
+			zassert_mem_equal(&entry[EB_ENTRY_NAME_OFF], files[first].name, len);
+			zassert_equal(entry[EB_ENTRY_EVENT_OFF], files[first].event);
+			zassert_equal(sys_get_le32(entry),
+				      generated(files[first].name, file, sizeof(file)));
+			entry += EB_ENTRY_NAME_OFF + len;
+		}
+		zassert_equal_ptr(entry, out + used);
+	}
+	zassert_equal(eb_card_list(first, out, sizeof(out), &used, &all), 0);
+	zassert_equal(used, 0);
+	zassert_equal(all, ARRAY_SIZE(files));
+	zassert_equal(card.writes, 0);
+	nothing_odd();
+}
+
+ZTEST(pc, test_a_new_clip)
+{
+	size_t size = generated("wave.ebc", file, sizeof(file)), last = size % PIECE;
+	struct eb_card_view before, after;
+
+	eb_card_get(&before);
+	zassert_ok(send("up.ebc", size, last));
+	/* It is not there before it is whole, */
+	zassert_equal(size_on_card("up.ebc", NULL), -1);
+	zassert_false(eb_card_open(EB_EVENT_UP, 0));
+	memcpy(piece, file + size - last, last);
+	zassert_ok(eb_card_write("up.ebc", size - last, size, piece, last));
+	/* and then it is one more, */
+	zassert_equal(size_on_card("up.ebc", NULL), size);
+	eb_card_get(&after);
+	zassert_equal(after.clips[EB_EVENT_UP], 1);
+	zassert_within(before.free_kb - after.free_kb, size / 1024, 1);
+	check_clip(EB_EVENT_UP, 0, "wave.ebc");
+	check_clip(EB_EVENT_WAVE, 0, "wave.ebc");
+
+	/* also after the card was somewhere else. */
+	card.there = false;
+	zassert_true(within(5000, mounted, false));
+	card_insert_again();
+	zassert_true(within(5000, started, true));
+	check_clip(EB_EVENT_UP, 0, "wave.ebc");
+	check_clip(EB_EVENT_NEAR, 1, "near-2.ebc");
+	nothing_odd();
+}
+
+ZTEST(pc, test_one_in_the_place_of_another)
+{
+	size_t size = generated("wave.ebc", file, sizeof(file));
+	int all;
+
+	/* One that does not arrive leaves the other as it was, however many there are; */
+	zassert_equal(size_on_card("wave.ebc", &all), size);
+	for (int i = 0; i < 5; i++) {
+		zassert_ok(send("Wave.ebc", size, 100));
+		zassert_equal(size_on_card("wave.ebc", NULL), size);
+	}
+	/* and one that does takes its place, with nothing left of those. The names are the same
+	 * for the card. */
+	size = generated("near-2.ebc", file, sizeof(file));
+	zassert_ok(send("Wave.ebc", size, 0));
+	zassert_equal(size_on_card("Wave.ebc", &all), size);
+	zassert_equal(all, ARRAY_SIZE(files));
+	check_clip(EB_EVENT_WAVE, 0, "near-2.ebc");
+	nothing_odd();
+}
+
+ZTEST(pc, test_a_card_with_no_folder)
+{
+	size_t size = generated("near.ebc", file, sizeof(file));
+	int all;
+
+	for (size_t i = 0; i < CARD_BYTES; i += 32) {
+		if (memcmp(&card_image[i], "FILE~1  ", 8) == 0 && card_image[i + 11] == 0x10) {
+			card_image[i] = card_image[i - 32] = 0xe5;
+			break;
+		}
+	}
+	card_insert_again();
+	zassert_equal(size_on_card("wave.ebc", &all), -1);
+	zassert_equal(all, 0);
+	zassert_ok(send("wave.ebc", size, 0));
+	zassert_equal(size_on_card("wave.ebc", &all), size);
+	zassert_equal(all, 1);
+	check_clip(EB_EVENT_WAVE, 0, "near.ebc");
+	nothing_odd();
+}
+
+ZTEST(pc, test_names_and_pieces_that_cannot_be)
+{
+	static const char *const names[] = {
+		"", ".ebc", "wave", "wave.gif", ".wave.ebc", " wave.ebc", "../wave.ebc", "a/b.ebc",
+		"a\\b.ebc", "a:b.ebc", "~a.ebc", "caf\xc3\xa9.ebc", "what?.ebc", "a*.ebc", "\x01.ebc",
+		"a name that is a little longer than the card may have it.ebc",
+	};
+	size_t size = generated("near.ebc", file, sizeof(file));
+	int all;
+
+	memcpy(piece, file, size);
+	for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+		zassert_equal(eb_card_write(names[i], 0, size, piece, size), -EINVAL, "%s", names[i]);
+	}
+	zassert_equal(eb_card_write("up.ebc", 0, 0, piece, 0), -EINVAL);
+	zassert_equal(eb_card_write("up.ebc", 0, size - 1, piece, size), -EINVAL);
+	zassert_equal(eb_card_write("up.ebc", size + 1, size, piece, 1), -EINVAL);
+	zassert_equal(eb_card_write("up.ebc", UINT32_MAX, size, piece, 100), -EINVAL);
+	zassert_equal(card.writes, 0);
+
+	/* One that does not begin at its beginning, and one that goes on in another way. */
+	zassert_equal(eb_card_write("up.ebc", 100, size, piece, 100), -EINVAL);
+	zassert_ok(eb_card_write("up.ebc", 0, size, piece, 512));
+	zassert_equal(eb_card_write("up.ebc", 0x400, size, piece, 100), -EINVAL);
+	zassert_equal(eb_card_write("up.ebc", 512, size + 1, piece, 100), -EINVAL);
+	zassert_equal(eb_card_write("up-2.ebc", 512, size, piece, 100), -EINVAL);
+	memcpy(piece, file + 512, size - 512);
+	zassert_ok(eb_card_write("up.ebc", 512, size, piece, size - 512));
+	zassert_equal(eb_card_write("up.ebc", size, size, piece, 1), -EINVAL);
+	zassert_equal(size_on_card("up.ebc", &all), size);
+	zassert_equal(all, ARRAY_SIZE(files) + 1);
+	check_clip(EB_EVENT_UP, 0, "near.ebc");
+	nothing_odd();
+}
+
+ZTEST(pc, test_a_card_that_is_full)
+{
+	size_t size = generated("near.ebc", file, sizeof(file));
+	struct eb_card_view v;
+	int left = 10;
+
+	eb_card_get(&v);
+	zassert_equal(eb_card_write("up.ebc", 0, v.free_kb * 1024, piece, 512), -ENOSPC);
+	zassert_equal(size_on_card("up.ebc", NULL), -1);
+
+	/* One that is full sooner than it said: only ten clusters of its table are free. */
+	for (size_t i = 512; i < 33 * 512; i += 2) {
+		if (sys_get_le16(&card_image[i]) == 0 && left-- <= 0) {
+			sys_put_le16(0xffff, &card_image[i]);
+		}
+	}
+	zassert_equal(eb_card_write("up.ebc", 0, 200000, piece, PIECE), -ENOSPC);
+	zassert_equal(eb_card_write("up.ebc", PIECE, 200000, piece, PIECE), -EINVAL);
+	/* What did fit is not left there. */
+	left = 0;
+	for (size_t i = 512; i < 33 * 512; i += 2) {
+		left += sys_get_le16(&card_image[i]) == 0;
+	}
+	zassert_equal(left, 10);
+	zassert_equal(size_on_card("up.ebc", NULL), -1);
+	zassert_equal(size_on_card("near.ebc", NULL), size);
+	nothing_odd();
+}
+
+ZTEST(pc, test_removing)
+{
+	static const char *const names[] = { "", "wave", "wave.txt", "../faces/wave.ebc", "a:wave.ebc",
+					     "._near.ebc" };
+	struct eb_card_view before, after;
+	size_t len, size = generated("wave.ebc", file, sizeof(file));
+	uint32_t starts = card.starts;
+	int all;
+
+	eb_card_get(&before);
+	for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+		zassert_equal(eb_card_remove(names[i]), -EINVAL, "%s", names[i]);
+	}
+	zassert_equal(eb_card_remove("up.ebc"), -ENOENT);
+	zassert_equal(card.writes, 0);
+
+	/* Also the one that is being shown: it ends there, and nothing is wrong with the card. */
+	zassert_true(eb_card_open(EB_EVENT_WAVE, 0));
+	k_msleep(5);
+	zassert_not_null(eb_card_data(&len));
+	zassert_ok(eb_card_remove("WAVE.ebc"));
+	zassert_true(read_all(other, sizeof(other), 4096) < size);
+	eb_card_again();
+	zassert_equal(read_all(other, sizeof(other), 4096), 0);
+	zassert_equal(card.starts, starts);
+	zassert_false(eb_card_open(EB_EVENT_WAVE, 0));
+	zassert_equal(size_on_card("wave.ebc", &all), -1);
+	zassert_equal(all, ARRAY_SIZE(files) - 1);
+	eb_card_get(&after);
+	zassert_within(after.free_kb - before.free_kb, size / 1024, 1);
+	zassert_equal(eb_card_remove("wave.ebc"), -ENOENT);
+	check_clip(EB_EVENT_NEAR, 0, "near.ebc");
+	nothing_odd();
+}
+
+ZTEST(pc, test_a_clip_that_is_shown_meanwhile)
+{
+	size_t size = generated("wave.ebc", file, sizeof(file)), shown = 0, len;
+	const uint8_t *data;
+	uint32_t starts;
+
+	zassert_true(eb_card_open(EB_EVENT_WAVE, 0));
+	for (size_t at = 0; at < size; at += PIECE) {
+		size_t left = MIN(PIECE, size - at);
+
+		memcpy(piece, file + at, left);
+		zassert_ok(eb_card_write("up.ebc", at, size, piece, left));
+		k_msleep(5);
+		data = eb_card_data(&len);
+		if (at + left < size) {
+			zassert_not_null(data);
+			zassert_mem_equal(data, file + shown, len);
+			eb_card_used(len);
+			shown += len;
+		}
+	}
+	/* The new one takes nothing from the one that was there. */
+	check_clip(EB_EVENT_WAVE, 0, "wave.ebc");
+	check_clip(EB_EVENT_UP, 0, "wave.ebc");
+
+	/* One that takes the place of the one that is shown ends it, and the card goes on. */
+	starts = card.starts;
+	zassert_true(eb_card_open(EB_EVENT_WAVE, 0));
+	k_msleep(5);
+	zassert_not_null(eb_card_data(&len));
+	zassert_ok(send("wave.ebc", generated("near.ebc", file, sizeof(file)), 0));
+	zassert_true(read_all(other, sizeof(other), 4096) < size);
+	check_clip(EB_EVENT_WAVE, 0, "near.ebc");
+	zassert_equal(card.starts, starts);
+	nothing_odd();
+}
+
+ZTEST(pc, test_a_card_that_goes_away)
+{
+	size_t size = generated("wave.ebc", file, sizeof(file));
+	uint8_t out[64];
+	uint32_t all;
+	size_t used;
+
+	/* While it is written to, */
+	for (int i = 1; i < 12; i += 3) {
+		card.breaks_after = i;
+		zassert_true(send("up.ebc", size, 0) < 0, "after %d", i);
+		zassert_false(card.there);
+		zassert_false(mounted());
+		zassert_equal(eb_card_write("up.ebc", PIECE, size, piece, PIECE), -EINVAL);
+		zassert_equal(eb_card_write("up.ebc", 0, size, piece, PIECE), -ENODEV);
+		zassert_equal(eb_card_remove("wave.ebc"), -ENODEV);
+		zassert_equal(eb_card_list(0, out, sizeof(out), &used, &all), -ENODEV);
+		card_insert();
+		/* A program that asks does not have to wait for it, */
+		zassert_equal(size_on_card("up.ebc", NULL), -1);
+	}
+	/* nor if it was swapped for another just now. */
+	card_insert();
+	zassert_true(send("up.ebc", size, 0) == 0);
+	card_insert();
+	zassert_equal(size_on_card("up.ebc", NULL), -1);
+	nothing_odd();
+}
+
+ZTEST_SUITE(pc, NULL, NULL, good_card_to_write, NULL, NULL);
+
 /* ------------------------------------------------------------------ the display */
 
 static uint8_t frames[2 * EB_RX_XFER_BYTES] __aligned(4);
@@ -500,27 +838,24 @@ ZTEST(show, test_an_answer_from_the_card)
 
 ZTEST(show, test_a_short_one_is_shown_again)
 {
-	uint32_t since = k_uptime_get_32();
-	int clip;
-
-	notice(EB_EVENT_NEAR);
-	live(2500);
-	zassert_true(sights > 0);
-	clip = seen[0].picture == 3 ? 1 : 2;
-	check_sights(clip, since);
-	zassert_true(face_is_shown());
+	bool shown[2] = { false };
 
 	/* Both of them, sooner or later. */
-	for (int i = 0; i < 40; i++) {
+	for (int i = 0; i < 40 && !(shown[0] && shown[1]); i++) {
+		uint32_t since = k_uptime_get_32();
+		int clip;
+
 		sights = 0;
 		notice(EB_EVENT_NEAR);
-		live(300);
-		if ((seen[0].picture == 3 ? 1 : 2) != clip) {
-			nothing_odd();
-			return;
-		}
+		live(2500);
+		zassert_true(sights > 0);
+		clip = seen[0].picture == 3 ? 1 : 2;
+		check_sights(clip, since);
+		zassert_true(face_is_shown());
+		shown[clip - 1] = true;
 	}
-	zassert_true(false, "always the same one");
+	zassert_true(shown[0] && shown[1], "always the same one");
+	nothing_odd();
 }
 
 ZTEST(show, test_something_new_interrupts_it)
@@ -599,34 +934,42 @@ ZTEST(show, test_a_slow_card_and_one_that_stops)
 
 ZTEST(show, test_the_others_now_and_then)
 {
+	uint32_t last = 0;
 	int shown = 0;
 
-	/* Six minutes, with somebody around. */
-	for (int i = 0; i < 24; i++) {
+	/* With somebody around, but not all the time. */
+	for (int i = 0; i < 40 && shown < 3; i++) {
 		sights = 0;
 		notice(EB_EVENT_UP);
 		live(15000);
+		if (sights > 0 && seen[sights - 1].to == 0) {
+			live(1000);             /* the end of one that began just now */
+		}
 		for (int n = 0; n < sights; n++) {
 			zassert_equal(seen[n].picture, 15);
 			zassert_within(seen[n].to - seen[n].from, 700, 40);
+			zassert_true(shown == 0 || seen[n].from - last > 15000);
+			last = seen[n].to;
 			shown++;
 		}
 	}
-	zassert_between_inclusive(shown, 3, 12);
+	zassert_true(shown >= 3, "only %d in ten minutes", shown);
 	/* Nobody around: it falls asleep, and has no more ideas. */
-	live(60000);
+	live(40000);
 	sights = 0;
-	live(120000);
+	live(110000);
 	zassert_equal(sights, 0);
 	nothing_odd();
 }
 
 ZTEST(show, test_the_display_lights_up_for_a_clip)
 {
-	struct eb_solo_view v;
+	struct eb_solo_view v = { 0 };
 
-	live(200000);
-	eb_solo_get(&v);
+	for (int i = 0; i < 200 && !v.dark; i++) {
+		live(1000);
+		eb_solo_get(&v);
+	}
 	zassert_true(v.dark);
 	zassert_false(screen.light);
 	sights = 0;

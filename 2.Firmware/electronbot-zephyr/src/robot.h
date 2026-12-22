@@ -50,6 +50,9 @@ void eb_robot_update_joints(struct eb_robot *r);
  * the milliseconds it returns. */
 uint32_t eb_robot_tick(struct eb_robot *r);
 
+/* The program that has the robot is still there, though it sends no frame now. */
+void eb_robot_host_waits(struct eb_robot *r);
+
 /* No program has the robot any more: go to rest now. */
 void eb_robot_host_gone(struct eb_robot *r);
 
