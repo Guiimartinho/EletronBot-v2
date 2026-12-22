@@ -10,10 +10,16 @@ results as an HTML report.
 | `sdk` | The host SDK (`3.Software/electronbot-sdk`): built for Linux with coverage and tested (`ctest`) against its emulated robot, then cross-compiled for Windows x64 with MinGW-w64; the report links the Windows `electronbot.dll` and `electronbot-cli.exe` with their SHA-256 |
 | `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and the bring-up check (`6.Tests/bring-up`), with line coverage; the SDK's Python binding, the webcam app and the bring-up check load the `sdk` stage's library |
 | `webcam` | The webcam-follow app (`3.Software/webcam-follow`) driving its emulated robot for the 14 s scripted visit: a log, charts of where the person is and where the robot points, and an animation of what the app saw |
-| `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos and a host on a virtual USB bus (which runs the host SDK's protocol code in one case), with coverage of the firmware sources (lcov) |
+| `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos, emulated sensors and a host on a virtual USB bus (which runs the host SDK's protocol code in one case), with coverage of the firmware sources (lcov) |
 | `builds` | The firmware for the real boards (`electronbot_f405`, and the ServoDrive reference board), with memory use and the `.elf`, `.bin` and `.hex` files |
 | `renode` | The head firmware's ELF booted on Renode's STM32F4 model |
 | `report` | `index.html` from all of the above |
+
+Stages that do not need each other run at the same time, in three lanes: `sdk`, `python` and
+`webcam`; `zephyr`; `builds` and `renode`. The `workspace` comes before them and the `report`
+after. Each lane keeps to its own share of the container's processors, so that one does not take
+the time from the tests of another that measure it. With fewer than two processors for each, they
+run one after another. In the output, each stage's lines come together, when it ends.
 
 ## The toolchain image
 
