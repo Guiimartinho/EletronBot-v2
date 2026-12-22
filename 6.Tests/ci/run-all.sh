@@ -171,7 +171,8 @@ stage_builds() {
 	rm -rf "$REPORTS/builds"
 	cd "$WS" || return 1
 	local rc=0 out=$REPORTS/builds head=$WORK/build/head servo=$WORK/build/servo name
-	name=electronbot-head-$(awk '/MAJOR|MINOR|PATCHLEVEL/ { v = v dot $3; dot = "." } END { print v }' "$HEAD_APP/VERSION")
+	# The working copy may come from Windows, with a carriage return at the end of each line.
+	name=electronbot-head-$(awk '{ sub(/\r$/, "") } /MAJOR|MINOR|PATCHLEVEL/ { v = v dot $3; dot = "." } END { print v }' "$HEAD_APP/VERSION")
 	build_app head electronbot_f405 "$HEAD_APP" --sysbuild &&
 		cp "$head"/electronbot-zephyr/zephyr/zephyr.signed.bin "$out/$name.bin" &&
 		cp "$head"/merged_electronbot_f405*.hex "$out/$name.hex" &&
