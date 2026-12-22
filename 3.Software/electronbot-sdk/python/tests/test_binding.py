@@ -6,12 +6,15 @@ CMake in a temporary folder, and are skipped if there is no CMake or no C
 compiler.
 """
 import ctypes
+import importlib.util
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -236,11 +239,77 @@ def test_what_is_wrong_with_a_clip(bot):
     assert bot.clips() == [] and bot.sending is None
 
 
+def firmware_of(version, build=b"\x12\x34\x56\x78"):
+    """A file with a firmware, as far as the SDK looks: a head, a program, two lists."""
+    program = pattern(sum(version))[:90000]
+    head = struct.pack("<IIHHIIBBHI", 0x96F3B83D, 0, 0x400, 24, len(program), 0, *version, 0)
+    return (head.ljust(0x400, b"\0") + program + struct.pack("<HHHH16x", 0x6908, 24, 0x75, 16) +
+            struct.pack("<HHHH32s", 0x6907, 40, 0x10, 32, build))
+
+
+def test_a_new_firmware(bot):
+    new = firmware_of((3, 14, 15))
+    assert eb.firmware_version(new) == "3.14.15"
+    bot.send_clip("wave.ebc", clip_of(1))
+    assert bot.firmware() != "3.14.15" and bot.sending is None
+    done = threading.Event()
+    seen = []
+
+    def frames():
+        while not done.is_set():
+            bot.sync()
+            seen.append(bot.sending)
+
+    sender = threading.Thread(target=frames)
+    sender.start()
+    try:
+        bot.update(bytearray(new))
+    finally:
+        done.set()
+        sender.join()
+    bot.wait()
+    assert bot.firmware() == "3.14.15" and bot.connected and bot.sending is None
+    assert bot.clips()[0]["name"] == "wave.ebc"
+    assert any(s is not None for s in seen)         # it can be followed
+    bot.update(new)                                 # it has it: nothing happens
+
+
+IMGTOOL = os.environ.get("EB_IMGTOOL", "")
+
+
+@pytest.mark.skipif(not os.path.isfile(IMGTOOL), reason="no $EB_IMGTOOL, the bootloader's tool that signs firmwares")
+def test_a_file_that_the_bootloaders_tool_made(bot, tmp_path):
+    """Signed as the firmware's build signs its own."""
+    firmware = os.path.join(eb.SDK_DIR, "..", "..", "2.Firmware", "electronbot-zephyr")
+    spec = importlib.util.spec_from_file_location("make_firmware", os.path.join(firmware, "tests", "update", "make_firmware.py"))
+    maker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(maker)
+    program, signed = tmp_path / "program", tmp_path / "new.bin"
+    program.write_bytes(pattern(5)[:70001])
+    maker.sign(IMGTOOL, program, "3.14.15", maker.this_board(Path(firmware)), signed)
+    assert eb.firmware_version(signed.read_bytes()) == "3.14.15"
+    bot.update(signed.read_bytes())
+    assert bot.firmware() == "3.14.15"
+
+
+def test_what_is_no_firmware(bot):
+    for wrong in (b"", b"GIF89a", firmware_of((3, 3, 0))[:-1]):
+        with pytest.raises(ValueError, match="zephyr.signed.bin"):
+            eb.firmware_version(wrong)
+        with pytest.raises(eb.RobotError, match="zephyr.signed.bin") as e:
+            bot.update(wrong)
+        assert e.value.code == eb.ERR_INVALID
+    bot.disconnect()
+    with pytest.raises(eb.RobotError) as e:
+        bot.update(firmware_of((3, 3, 0)))
+    assert e.value.code == eb.ERR_NOT_CONNECTED
+
+
 def test_the_result_codes_are_those_of_the_header():
     with open(os.path.join(eb.SDK_DIR, "include", "electronbot.h"), encoding="utf-8") as f:
         text = f.read()
     codes = dict(re.findall(r"^\tEB_((?:OK|ERR_\w+)) = (-?\d+),", text, re.M))
-    assert len(codes) == 16
+    assert len(codes) == 17
     assert codes == {name: str(getattr(eb, name)) for name in codes}
     assert int(re.search(r"#define EB_CLIP_NAME +(\d+)", text).group(1)) == eb._Clip.name.size
 

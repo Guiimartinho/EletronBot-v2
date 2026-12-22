@@ -9,7 +9,8 @@
  *
  * Messages go out from the thread that asks. They and the frames take turns, so
  * neither a long file nor a program that sends frames as fast as it can keeps
- * the other waiting.
+ * the other waiting. While the robot restarts with a new firmware, it is the turn
+ * of the thread that sent it.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,12 +28,12 @@ struct eb_robot {
 	int open;          /* a transport is open and the sender runs */
 	int connected;     /* the robot answers; cleared when it goes away */
 	int busy;          /* a frame is in flight */
-	int asking;        /* a message is */
+	int asking;        /* a message is, or the robot restarts */
 	int syncs, askers; /* how many threads wait to send one, or the other */
 	int asked_last;    /* the last thing sent was a message */
 	uint16_t number;   /* of the last message */
-	size_t clip_size;  /* of the clip that is being sent; 0: none is */
-	size_t clip_sent;  /* and how much of it has gone */
+	size_t file_size;  /* of the clip or firmware that is being sent; 0: none is */
+	size_t file_sent;  /* and how much of it has gone */
 	int closing;       /* nothing else goes out */
 	int quit;          /* the sender should stop */
 	int result;        /* of the last frame sent */
@@ -86,6 +87,8 @@ const char *eb_strerror(int result)
 		return "the card is full";
 	case EB_ERR_CARD:
 		return "the card failed";
+	case EB_ERR_FIRMWARE:
+		return "the robot kept the firmware it had";
 	default:
 		return "unknown error";
 	}
@@ -419,20 +422,10 @@ const char *eb_event_name(int event)
 	return event >= 0 && event < (int)(sizeof(names) / sizeof(names[0])) ? names[event] : "";
 }
 
-/* Send a message and get its answer. If the robot does not do what it asks for, the error
- * says why. */
-static int ask(eb_robot *bot, const struct eb_message *message, struct eb_answer *answer)
+/* Wait until this thread may send a message. After EB_OK, end_turn(). */
+static int take_turn(eb_robot *bot)
 {
-	static const int results[] = {
-		[EB_ANSWER_OK] = EB_OK,
-		[EB_ANSWER_UNKNOWN] = EB_ERR_NOT_SUPPORTED,
-		[EB_ANSWER_WRONG] = EB_ERR_INVALID,
-		[EB_ANSWER_NO_CARD] = EB_ERR_NO_CARD,
-		[EB_ANSWER_NOT_FOUND] = EB_ERR_NO_CLIP,
-		[EB_ANSWER_FULL] = EB_ERR_CARD_FULL,
-		[EB_ANSWER_FAILED] = EB_ERR_CARD,
-	};
-	int r;
+	int r = EB_OK;
 
 	eb_mutex_lock(&bot->lock);
 	bot->askers++;
@@ -448,27 +441,56 @@ static int ask(eb_robot *bot, const struct eb_message *message, struct eb_answer
 			 "this needs this project's firmware in the robot, 3.1 or later");
 		r = EB_ERR_NOT_SUPPORTED;
 	} else {
-		uint16_t number = ++bot->number;
-
 		bot->asking = bot->asked_last = 1;
-		eb_mutex_unlock(&bot->lock);
-		r = eb_protocol_ask(&bot->t, message, number, answer, &bot->timing);
-		eb_mutex_lock(&bot->lock);
-		bot->asking = 0;
-		if (r == EB_OK) {
-			r = answer->result < (int)(sizeof(results) / sizeof(results[0])) ?
-			    results[answer->result] : EB_ERR_IO;
-		}
-		if (r == EB_ERR_DISCONNECTED) {
-			bot->connected = 0;
-		}
-		bot->error[0] = '\0';
-		if (r != EB_OK && message->name != NULL) {
-			snprintf(bot->error, sizeof(bot->error), "%.60s", message->name);
-		}
 	}
 	eb_cond_broadcast(&bot->changed);
 	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
+static void end_turn(eb_robot *bot, int connected)
+{
+	eb_mutex_lock(&bot->lock);
+	bot->asking = 0;
+	bot->connected = connected;
+	eb_cond_broadcast(&bot->changed);
+	eb_mutex_unlock(&bot->lock);
+}
+
+/* Send a message and get its answer, in this thread's turn. If the robot does not do what it
+ * asks for, the error says why. */
+static int ask_now(eb_robot *bot, const struct eb_message *message, struct eb_answer *answer)
+{
+	static const int results[] = {
+		[EB_ANSWER_OK] = EB_OK,
+		[EB_ANSWER_UNKNOWN] = EB_ERR_NOT_SUPPORTED,
+		[EB_ANSWER_WRONG] = EB_ERR_INVALID,
+		[EB_ANSWER_NO_CARD] = EB_ERR_NO_CARD,
+		[EB_ANSWER_NOT_FOUND] = EB_ERR_NO_CLIP,
+		[EB_ANSWER_FULL] = EB_ERR_CARD_FULL,
+		[EB_ANSWER_FAILED] = EB_ERR_CARD,
+	};
+	int r = eb_protocol_ask(&bot->t, message, ++bot->number, answer, &bot->timing);
+
+	if (r == EB_OK) {
+		r = answer->result < (int)(sizeof(results) / sizeof(results[0])) ?
+		    results[answer->result] : EB_ERR_IO;
+	}
+	bot->error[0] = '\0';
+	if (r != EB_OK && message->name != NULL) {
+		snprintf(bot->error, sizeof(bot->error), "%.60s", message->name);
+	}
+	return r;
+}
+
+static int ask(eb_robot *bot, const struct eb_message *message, struct eb_answer *answer)
+{
+	int r = take_turn(bot);
+
+	if (r == EB_OK) {
+		r = ask_now(bot, message, answer);
+		end_turn(bot, r != EB_ERR_DISCONNECTED);
+	}
 	return r;
 }
 
@@ -479,17 +501,7 @@ int eb_get_firmware(eb_robot *bot, int *major, int *minor, int *patch)
 	int r = bot != NULL ? ask(bot, &message, &answer) : EB_ERR_INVALID;
 
 	if (r == EB_OK) {
-		uint32_t version = eb_answer_value(&answer, 1);
-
-		if (major != NULL) {
-			*major = version >> 16 & 0xff;
-		}
-		if (minor != NULL) {
-			*minor = version >> 8 & 0xff;
-		}
-		if (patch != NULL) {
-			*patch = version & 0xff;
-		}
+		eb_version_parts(eb_answer_value(&answer, 1), major, minor, patch);
 	}
 	return r;
 }
@@ -557,18 +569,61 @@ float eb_send_progress(eb_robot *bot)
 
 	if (bot != NULL) {
 		eb_mutex_lock(&bot->lock);
-		if (bot->clip_size > 0) {
-			done = (float)((double)bot->clip_sent / (double)bot->clip_size);
+		if (bot->file_size > 0) {
+			done = (float)((double)bot->file_sent / (double)bot->file_size);
 		}
 		eb_mutex_unlock(&bot->lock);
 	}
 	return done;
 }
 
+/* One file at a time. After this, end_file(). */
+static void begin_file(eb_robot *bot, size_t size)
+{
+	eb_mutex_lock(&bot->lock);
+	while (bot->file_size > 0) {
+		eb_cond_wait(&bot->changed, &bot->lock);
+	}
+	bot->file_size = size;
+	bot->file_sent = 0;
+	eb_mutex_unlock(&bot->lock);
+}
+
+static void end_file(eb_robot *bot)
+{
+	eb_mutex_lock(&bot->lock);
+	bot->file_size = 0;
+	eb_cond_broadcast(&bot->changed);
+	eb_mutex_unlock(&bot->lock);
+}
+
+/* All of it, in pieces. */
+static int send_file(eb_robot *bot, int what, const char *name, const uint8_t *data, size_t size)
+{
+	int r = EB_OK;
+
+	for (size_t at = 0; at < size && r == EB_OK; at += EB_MESSAGE_DATA) {
+		const struct eb_message message = {
+			.what = what,
+			.offset = (uint32_t)at,
+			.total = (uint32_t)size,
+			.name = name,
+			.data = data + at,
+			.size = size - at < EB_MESSAGE_DATA ? size - at : EB_MESSAGE_DATA,
+		};
+		struct eb_answer answer;
+
+		r = ask(bot, &message, &answer);
+		eb_mutex_lock(&bot->lock);
+		bot->file_sent = at + message.size;
+		eb_mutex_unlock(&bot->lock);
+	}
+	return r;
+}
+
 int eb_send_clip(eb_robot *bot, const char *name, const uint8_t *data, size_t size)
 {
-	struct eb_answer answer;
-	int r = EB_OK;
+	int r;
 
 	if (bot == NULL || name == NULL || data == NULL || size > UINT32_MAX) {
 		return EB_ERR_INVALID;
@@ -578,32 +633,9 @@ int eb_send_clip(eb_robot *bot, const char *name, const uint8_t *data, size_t si
 			 "%.60s is not a clip: ebclip.py makes them from pictures", name);
 		return EB_ERR_INVALID;
 	}
-	eb_mutex_lock(&bot->lock);
-	while (bot->clip_size > 0) {    /* one at a time */
-		eb_cond_wait(&bot->changed, &bot->lock);
-	}
-	bot->clip_size = size;
-	bot->clip_sent = 0;
-	eb_mutex_unlock(&bot->lock);
-	for (size_t at = 0; at < size && r == EB_OK; at += EB_MESSAGE_DATA) {
-		const struct eb_message message = {
-			.what = EB_MESSAGE_WRITE,
-			.offset = (uint32_t)at,
-			.total = (uint32_t)size,
-			.name = name,
-			.data = data + at,
-			.size = size - at < EB_MESSAGE_DATA ? size - at : EB_MESSAGE_DATA,
-		};
-
-		r = ask(bot, &message, &answer);
-		eb_mutex_lock(&bot->lock);
-		bot->clip_sent = at + message.size;
-		eb_mutex_unlock(&bot->lock);
-	}
-	eb_mutex_lock(&bot->lock);
-	bot->clip_size = 0;
-	eb_cond_broadcast(&bot->changed);
-	eb_mutex_unlock(&bot->lock);
+	begin_file(bot, size);
+	r = send_file(bot, EB_MESSAGE_WRITE, name, data, size);
+	end_file(bot);
 	if (r == EB_ERR_INVALID) {
 		snprintf(bot->error, sizeof(bot->error),
 			 "%.60s: a clip's name has only letters, digits, spaces and _-.(), ends in "
@@ -618,6 +650,131 @@ int eb_remove_clip(eb_robot *bot, const char *name)
 	struct eb_answer answer;
 
 	return bot != NULL && name != NULL ? ask(bot, &message, &answer) : EB_ERR_INVALID;
+}
+
+/* Which firmware runs in a robot that has restarted? EB_OK: this build, and it stays.
+ * EB_ERR_FIRMWARE: another. Anything else: it does not say yet. */
+static int which_firmware(eb_robot *bot, uint32_t build)
+{
+	const struct eb_message message = { .what = EB_MESSAGE_ABOUT };
+	struct eb_answer answer;
+
+	/* A new one is on trial until somebody has read an answer from it. The next one says
+	 * whether that was enough. */
+	for (int i = 0; i < 3; i++) {
+		int r = ask_now(bot, &message, &answer);
+		uint32_t state;
+
+		if (r != EB_OK) {
+			return r;
+		}
+		state = eb_answer_value(&answer, 6);
+		if (state == EB_UPDATE_READY) {
+			return EB_ERR_TIMEOUT;
+		}
+		if (eb_answer_value(&answer, 5) != build) {
+			return EB_ERR_FIRMWARE;
+		}
+		if (state == EB_UPDATE_NONE) {
+			return EB_OK;
+		}
+	}
+	return EB_ERR_FIRMWARE;
+}
+
+/* Restart the robot, and wait until it is back and says what it runs. */
+static int restart(eb_robot *bot, uint32_t build)
+{
+	const struct eb_message message = { .what = EB_MESSAGE_RESTART };
+	struct eb_answer answer;
+	uint64_t start;
+	int r = take_turn(bot);
+
+	if (r != EB_OK) {
+		return r;
+	}
+	r = ask_now(bot, &message, &answer);
+	start = eb_clock_ms();
+	while (r == EB_OK) {
+		int closing;
+
+		eb_mutex_lock(&bot->lock);
+		if (!bot->closing) {
+			eb_cond_wait_ms(&bot->changed, &bot->lock, bot->timing.restart_look_ms);
+		}
+		closing = bot->closing;
+		eb_mutex_unlock(&bot->lock);
+		if (closing) {
+			r = EB_ERR_NOT_CONNECTED;       /* the robot goes on without us */
+		} else if (bot->t.reopen(bot->t.ctx, &bot->t.release) == EB_OK) {
+			int back = which_firmware(bot, build);
+
+			if (back == EB_OK || back == EB_ERR_FIRMWARE) {
+				end_turn(bot, 1);
+				return back;
+			}
+		}
+		if (r == EB_OK && eb_clock_ms() - start >= bot->timing.restart_limit_ms) {
+			r = EB_ERR_TIMEOUT;
+		}
+	}
+	end_turn(bot, 0);
+	return r;
+}
+
+int eb_update(eb_robot *bot, const uint8_t *data, size_t size)
+{
+	const struct eb_message about = { .what = EB_MESSAGE_ABOUT };
+	const char *why = NULL;
+	struct eb_firmware file;
+	struct eb_answer answer;
+	int r;
+
+	if (bot == NULL || data == NULL) {
+		return EB_ERR_INVALID;
+	}
+	if (eb_firmware_read(data, size, &file) != EB_OK) {
+		snprintf(bot->error, sizeof(bot->error),
+			 "that is not a firmware for the robot: its build makes one, zephyr.signed.bin");
+		return EB_ERR_INVALID;
+	}
+	r = ask(bot, &about, &answer);
+	if (r == EB_OK && eb_answer_value(&answer, 5) == file.build &&
+	    eb_answer_value(&answer, 6) != EB_UPDATE_READY) {
+		return EB_OK;   /* it has it */
+	}
+	if (r == EB_OK && ((eb_answer_value(&answer, 2) & EB_CAN_UPDATE) == 0 || bot->t.reopen == NULL)) {
+		r = EB_ERR_NOT_SUPPORTED;
+	}
+	if (r == EB_ERR_NOT_SUPPORTED) {
+		snprintf(bot->error, sizeof(bot->error),
+			 "the robot has no bootloader: put one in it once with a programmer, "
+			 "together with this project's firmware, 3.2 or later");
+	}
+	if (r != EB_OK) {
+		return r;
+	}
+
+	begin_file(bot, size);
+	r = send_file(bot, EB_MESSAGE_UPDATE, NULL, data, size);
+	if (r == EB_ERR_INVALID) {
+		why = "the robot does not take it: it is damaged, too large, or for another board";
+	} else if (r == EB_ERR_CARD) {
+		why = "its flash failed";
+		r = EB_ERR_FIRMWARE;
+	} else if (r == EB_OK) {
+		r = restart(bot, file.build);
+		if (r == EB_ERR_FIRMWARE) {
+			why = "the new one did not work";
+		} else if (r == EB_ERR_TIMEOUT) {
+			why = "it did not come back after the restart: unplug it and plug it in again";
+		}
+	}
+	end_file(bot);
+	if (why != NULL) {
+		snprintf(bot->error, sizeof(bot->error), "%s", why);
+	}
+	return r;
 }
 
 int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len)

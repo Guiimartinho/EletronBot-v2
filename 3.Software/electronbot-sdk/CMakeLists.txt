@@ -8,7 +8,7 @@
 # Windows: Visual Studio 2019 or later, or MinGW-w64; libusb is built here
 # from its pinned source. Linux: gcc or clang and libusb-1.0-0-dev.
 cmake_minimum_required(VERSION 3.20)
-project(electronbot VERSION 1.3.0 LANGUAGES C)
+project(electronbot VERSION 1.4.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
 option(EB_BUILD_TESTS "The tests (ctest)" ON)
@@ -35,6 +35,7 @@ endif()
 set(EB_SOURCES
   src/eb_protocol.c
   src/eb_robot.c
+  src/eb_firmware.c
   src/eb_loopback.c
   src/eb_compat.c)
 if(EB_WITH_LIBUSB)
@@ -121,7 +122,17 @@ if(EB_BUILD_TESTS)
       "party.ebc +1.3 KB +now and then")
     add_test(NAME cli_remove COMMAND electronbot-cli --robot loopback remove party.ebc)
     set_tests_properties(cli_remove PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: no such clip on the card: party.ebc")
-    foreach(bad "send" "remove" "clips;now" "pattern;x" "dance" "check;3" "send;a;b;c")
+    add_test(NAME cli_make_firmware COMMAND test_robot --firmware ${CMAKE_CURRENT_BINARY_DIR}/new.bin)
+    set_tests_properties(cli_make_firmware PROPERTIES FIXTURES_SETUP firmware)
+    add_test(NAME cli_update COMMAND electronbot-cli --robot loopback update ${CMAKE_CURRENT_BINARY_DIR}/new.bin)
+    set_tests_properties(cli_update PROPERTIES FIXTURES_REQUIRED firmware PASS_REGULAR_EXPRESSION
+      "the robot has 3.2.0.*sending it 3.14.15, 89.0 KB.*ok: the robot runs 3.14.15")
+    add_test(NAME cli_update_with_a_clip COMMAND electronbot-cli --robot loopback update ${CMAKE_CURRENT_BINARY_DIR}/shaken-2.ebc)
+    set_tests_properties(cli_update_with_a_clip PROPERTIES FIXTURES_REQUIRED clip PASS_REGULAR_EXPRESSION
+      "FAIL: invalid argument: that is not a firmware")
+    add_test(NAME cli_update_with_nothing COMMAND electronbot-cli --robot loopback update nowhere.bin)
+    set_tests_properties(cli_update_with_nothing PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: cannot read nowhere.bin")
+    foreach(bad "send" "remove" "update" "clips;now" "pattern;x" "dance" "check;3" "send;a;b;c")
       string(REPLACE ";" "_" name "cli_usage_${bad}")
       add_test(NAME ${name} COMMAND electronbot-cli --robot loopback ${bad})
       set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "usage: electronbot-cli")

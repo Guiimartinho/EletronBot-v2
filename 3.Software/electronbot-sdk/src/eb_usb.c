@@ -21,10 +21,15 @@
 
 #include "eb_internal.h"
 
+#define PORTS 8
+
 struct usb_link {
 	libusb_context *ctx;
-	libusb_device_handle *handle;
+	libusb_device_handle *handle;    /* NULL: the robot restarts */
 	int interface;
+	uint16_t vid, pid;
+	uint8_t where[PORTS];            /* the bus, and the port of each hub on the way */
+	int where_len;
 };
 
 static int map_error(int r)
@@ -53,7 +58,8 @@ static int usb_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned 
 {
 	struct usb_link *u = ctx;
 	int n = 0;
-	int r = libusb_bulk_transfer(u->handle, EB_EP_IN, buf, (int)size, &n, timeout_ms);
+	int r = u->handle == NULL ? LIBUSB_ERROR_NO_DEVICE :
+		libusb_bulk_transfer(u->handle, EB_EP_IN, buf, (int)size, &n, timeout_ms);
 
 	*got = (size_t)n;
 	if (r == LIBUSB_ERROR_PIPE) {
@@ -66,7 +72,8 @@ static int usb_write(void *ctx, const uint8_t *data, size_t len, unsigned int ti
 {
 	struct usb_link *u = ctx;
 	int n = 0;
-	int r = libusb_bulk_transfer(u->handle, EB_EP_OUT, (unsigned char *)data, (int)len, &n,
+	int r = u->handle == NULL ? LIBUSB_ERROR_NO_DEVICE :
+		libusb_bulk_transfer(u->handle, EB_EP_OUT, (unsigned char *)data, (int)len, &n,
 				     timeout_ms);
 
 	if (r == LIBUSB_ERROR_PIPE) {
@@ -78,12 +85,20 @@ static int usb_write(void *ctx, const uint8_t *data, size_t len, unsigned int ti
 	return map_error(r);
 }
 
+static void let_go(struct usb_link *u)
+{
+	if (u->handle != NULL) {
+		libusb_release_interface(u->handle, u->interface);
+		libusb_close(u->handle);
+		u->handle = NULL;
+	}
+}
+
 static void usb_close(void *ctx)
 {
 	struct usb_link *u = ctx;
 
-	libusb_release_interface(u->handle, u->interface);
-	libusb_close(u->handle);
+	let_go(u);
 	libusb_exit(u->ctx);
 	free(u);
 }
@@ -148,33 +163,41 @@ static void explain_open_failure(int r, uint16_t vid, uint16_t pid, char *err, s
 		 libusb_strerror(r));
 }
 
-int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, size_t errlen)
+/* Which socket a device is in. Returns the length. */
+static int where_is(libusb_device *dev, uint8_t where[PORTS])
 {
-	libusb_context *ctx = NULL;
+	int n = libusb_get_port_numbers(dev, where + 1, PORTS - 1);
+
+	where[0] = libusb_get_bus_number(dev);
+	return n > 0 ? n + 1 : 1;
+}
+
+/* Find the robot and open it: the first one, or, if it has been open before, the one in the
+ * same socket. */
+static int attach(struct usb_link *u, unsigned int *release, char *err, size_t errlen)
+{
+	const uint16_t vid = u->vid, pid = u->pid;
 	libusb_device **list = NULL;
 	libusb_device *dev = NULL;
 	libusb_device_handle *handle = NULL;
-	struct usb_link *u;
 	ssize_t count;
-	unsigned int release = 0;
 	int iface = -1;
 	int r;
 
-	r = libusb_init(&ctx);
-	if (r != LIBUSB_SUCCESS) {
-		/* For example a container with no /dev/bus/usb: no robot here. */
-		snprintf(err, errlen, "no USB access here (libusb: %s)", libusb_strerror(r));
-		return EB_ERR_NOT_FOUND;
-	}
-
-	count = libusb_get_device_list(ctx, &list);
+	count = libusb_get_device_list(u->ctx, &list);
 	for (ssize_t i = 0; i < count && dev == NULL; i++) {
 		struct libusb_device_descriptor desc;
+		uint8_t where[PORTS];
+		int len = where_is(list[i], where);
 
 		if (libusb_get_device_descriptor(list[i], &desc) == LIBUSB_SUCCESS &&
-		    desc.idVendor == vid && desc.idProduct == pid) {
+		    desc.idVendor == vid && desc.idProduct == pid &&
+		    (u->where_len == 0 ||
+		     (len == u->where_len && memcmp(where, u->where, (size_t)len) == 0))) {
 			dev = list[i];
-			release = desc.bcdDevice;
+			*release = desc.bcdDevice;
+			memcpy(u->where, where, sizeof(where));
+			u->where_len = len;
 		}
 	}
 	if (dev == NULL) {
@@ -214,25 +237,9 @@ int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, s
 		r = map_error(r);
 		goto fail;
 	}
-
-	u = calloc(1, sizeof(*u));
-	if (u == NULL) {
-		libusb_release_interface(handle, iface);
-		snprintf(err, errlen, "out of memory");
-		r = EB_ERR_NO_MEMORY;
-		goto fail;
-	}
 	libusb_free_device_list(list, 1);
-	u->ctx = ctx;
 	u->handle = handle;
 	u->interface = iface;
-
-	t->name = "usb";
-	t->read = usb_read;
-	t->write = usb_write;
-	t->close = usb_close;
-	t->ctx = u;
-	t->release = release;
 	return EB_OK;
 
 fail:
@@ -242,6 +249,46 @@ fail:
 	if (list != NULL) {
 		libusb_free_device_list(list, 1);
 	}
-	libusb_exit(ctx);
 	return r;
+}
+
+static int usb_reopen(void *ctx, unsigned int *release)
+{
+	struct usb_link *u = ctx;
+	char err[320];
+
+	let_go(u);
+	return attach(u, release, err, sizeof(err));
+}
+
+int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, size_t errlen)
+{
+	struct usb_link *u = calloc(1, sizeof(*u));
+	int r;
+
+	if (u == NULL) {
+		snprintf(err, errlen, "out of memory");
+		return EB_ERR_NO_MEMORY;
+	}
+	u->vid = vid;
+	u->pid = pid;
+	r = libusb_init(&u->ctx);
+	if (r != LIBUSB_SUCCESS) {
+		/* For example a container with no /dev/bus/usb: no robot here. */
+		snprintf(err, errlen, "no USB access here (libusb: %s)", libusb_strerror(r));
+		free(u);
+		return EB_ERR_NOT_FOUND;
+	}
+	r = attach(u, &t->release, err, errlen);
+	if (r != EB_OK) {
+		usb_close(u);
+		return r;
+	}
+	t->name = "usb";
+	t->read = usb_read;
+	t->write = usb_write;
+	t->close = usb_close;
+	t->reopen = usb_reopen;
+	t->ctx = u;
+	return EB_OK;
 }

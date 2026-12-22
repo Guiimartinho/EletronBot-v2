@@ -1,7 +1,8 @@
 /*
  * The robot handle: frames through the emulated robot ("loopback"), what
  * stays set between frames, a frame in flight while the next is prepared,
- * and robots that time out or go away (transports made here).
+ * the card in its head, a new firmware, and robots that time out or go away
+ * (transports made here).
  */
 #include <math.h>
 
@@ -10,7 +11,7 @@
 #include "eb_thread.h"
 
 static unsigned char image_a[EB_FRAME_BYTES], image_b[EB_FRAME_BYTES], seen[EB_FRAME_BYTES];
-static const struct eb_timing fast = { 1, 3, 50, 1, 3 };
+static const struct eb_timing fast = { 1, 3, 50, 1, 3, 1, 200 };
 
 static void test_a_frame_reaches_the_robot(void)
 {
@@ -234,6 +235,13 @@ static void flaky_close(void *ctx)
 
 	f->closed++;
 	f->inner.close(f->inner.ctx);
+}
+
+static int flaky_reopen(void *ctx, unsigned int *release)
+{
+	struct flaky *f = ctx;
+
+	return f->inner.reopen(f->inner.ctx, release);
 }
 
 static void connect_flaky(eb_robot *bot, struct flaky *f)
@@ -522,6 +530,33 @@ static size_t make_clip(size_t size)
 	return size;
 }
 
+static unsigned char firmware[100000];
+
+/* A file with a firmware, as far as the SDK looks: a head, a program, and two lists. What
+ * stands for its SHA-256 is different in each version. Returns its size. */
+static size_t make_firmware(int major, int minor, int patch)
+{
+	enum { HEAD = 0x400, PROGRAM = 90001, FIRST_LIST = 24, SECOND_LIST = 40 };
+	static const unsigned char magic[] = { 0x3d, 0xb8, 0xf3, 0x96 };
+	static const unsigned char first_list[] = { 0x08, 0x69, FIRST_LIST, 0, 0x75, 0, 16, 0 };
+	static const unsigned char second_list[] = { 0x07, 0x69, SECOND_LIST, 0, 0x10, 0, 32, 0 };
+	unsigned char *p = firmware;
+
+	test_fill_frame(p, sizeof(firmware), (unsigned int)(major * 100 + minor * 10 + patch));
+	memset(p, 0, HEAD);
+	memcpy(p, magic, sizeof(magic));
+	p[8] = HEAD & 0xff;
+	p[9] = HEAD >> 8;
+	p[10] = FIRST_LIST;
+	eb_put_le32(p + 12, PROGRAM);
+	p[20] = (unsigned char)major;
+	p[21] = (unsigned char)minor;
+	p[22] = (unsigned char)patch;
+	memcpy(p + HEAD + PROGRAM, first_list, sizeof(first_list));
+	memcpy(p + HEAD + PROGRAM + FIRST_LIST, second_list, sizeof(second_list));
+	return HEAD + PROGRAM + FIRST_LIST + SECOND_LIST;
+}
+
 static void test_the_robots_firmware_and_card(void)
 {
 	int major = 0, minor = 0, patch = -1;
@@ -530,7 +565,7 @@ static void test_the_robots_firmware_and_card(void)
 
 	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
 	CHECK_EQ(eb_get_firmware(bot, &major, &minor, &patch), EB_OK);
-	CHECK(major == 3 && minor == 1 && patch == 0);
+	CHECK(major == 3 && minor == 2 && patch == 0);
 	CHECK_EQ(eb_get_firmware(bot, NULL, NULL, NULL), EB_OK);
 	CHECK_EQ(eb_get_card(bot, &size, &before), EB_OK);
 	CHECK(size == 256 * 1024 && before == size);
@@ -648,6 +683,8 @@ static void test_older_firmware_is_not_asked(void)
 	CHECK_EQ(eb_list_clips(bot, NULL, 0), EB_ERR_NOT_SUPPORTED);
 	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, make_clip(5000)), EB_ERR_NOT_SUPPORTED);
 	CHECK_EQ(eb_remove_clip(bot, "wave.ebc"), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_update(bot, firmware, make_firmware(3, 3, 0)), EB_ERR_NOT_SUPPORTED);
+	CHECK(strstr(eb_last_error(bot), "3.2") != NULL);
 	CHECK(eb_is_connected(bot));
 	eb_free(bot);
 }
@@ -828,9 +865,302 @@ static void test_a_clip_on_its_way(void)
 	CHECK(eb_send_progress(NULL) < 0.0f);
 }
 
+/* ------------------------------------------------- a new firmware */
+
+static void test_what_a_firmware_file_says(void)
+{
+	const size_t size = make_firmware(3, 14, 15);
+	const size_t list = size - 40;
+	struct eb_firmware read;
+	int v[3];
+
+	CHECK_EQ(eb_firmware_file(firmware, size, &v[0], &v[1], &v[2]), EB_OK);
+	CHECK(v[0] == 3 && v[1] == 14 && v[2] == 15);
+	CHECK_EQ(eb_firmware_file(firmware, size, NULL, NULL, NULL), EB_OK);
+	memcpy(firmware + list + 8, "\x89\xab\xcd\xef", 4);
+	CHECK_EQ(eb_firmware_read(firmware, size, &read), EB_OK);
+	CHECK_EQ(read.build, 0x89abcdef);
+	CHECK_EQ(eb_firmware_file(NULL, 0, NULL, NULL, NULL), EB_ERR_INVALID);
+
+	/* Cut anywhere it is none; and nobody reads after its end. */
+	for (size_t cut = 0; cut < size; cut += cut < 40 || cut > size - 80 ? 1 : 997) {
+		unsigned char *part = malloc(cut + 1);
+
+		memcpy(part, firmware, cut);
+		CHECK_EQ(eb_firmware_file(part, cut, NULL, NULL, NULL), EB_ERR_INVALID);
+		free(part);
+	}
+
+	/* Something else in the second list, and before what counts. */
+	firmware[list + 2] = 40 - 8;
+	firmware[list - 24 + 2] = 24 - 8;
+	firmware[10] = 24 - 8;
+	memmove(firmware + list - 8, firmware + list, 4);
+	memcpy(firmware + list - 4, "\x20\x00\x04\x00\x01\x02\x03\x04", 8);
+	memcpy(firmware + list + 4, "\x10\x00\x20\x00", 4);
+	firmware[list - 8 + 2] = 48;
+	CHECK_EQ(eb_firmware_read(firmware, size, &read), EB_OK);
+	CHECK_EQ(read.build, 0x89abcdef);
+
+	/* Another list, and lengths that lead nowhere. */
+	for (int at = 0; at < 5; at++) {
+		static const struct {
+			size_t from_list;
+			const char *bytes;
+			size_t len;
+		} wrong[] = { { 0, "\x08", 1 }, { 2, "\xff\xff", 2 }, { 2, "\x04\x00", 2 },
+			      { 2, "\x24\x00", 2 }, { 6, "\xff\xff", 2 } };
+
+		make_firmware(3, 14, 15);
+		memcpy(firmware + list + wrong[at].from_list, wrong[at].bytes, wrong[at].len);
+		if (at == 4) {
+			firmware[list + 4] = 0x20;
+		}
+		CHECK_EQ(eb_firmware_file(firmware, size, NULL, NULL, NULL), EB_ERR_INVALID);
+	}
+	make_firmware(3, 14, 15);
+	eb_put_le32(firmware + 12, 0xffffffff);
+	CHECK_EQ(eb_firmware_file(firmware, size, NULL, NULL, NULL), EB_ERR_INVALID);
+	make_firmware(3, 14, 15);
+	firmware[0]++;
+	CHECK_EQ(eb_firmware_file(firmware, size, NULL, NULL, NULL), EB_ERR_INVALID);
+}
+
+/* The emulated robot, which does this with a new firmware. */
+static eb_robot *robot_that(enum eb_loopback_update how, const struct eb_timing *timing)
+{
+	struct eb_transport t = { 0 };
+	eb_robot *bot = eb_new();
+	char error[100];
+
+	CHECK_EQ(eb_loopback_open(&t, error, sizeof(error)), EB_OK);
+	eb_loopback_updates(t.ctx, how);
+	CHECK_EQ(eb_connect_transport(bot, &t, timing), EB_OK);
+	return bot;
+}
+
+static int runs(eb_robot *bot, int major, int minor, int patch)
+{
+	int v[3];
+
+	return eb_get_firmware(bot, &v[0], &v[1], &v[2]) == EB_OK &&
+	       v[0] == major && v[1] == minor && v[2] == patch;
+}
+
+/* Whether the robot is about to change its firmware (enum eb_update_state). */
+static uint32_t update_state(eb_robot *bot)
+{
+	const struct eb_message about = { .what = EB_MESSAGE_ABOUT };
+	struct eb_answer answer;
+
+	CHECK_EQ(eb_protocol_ask(eb_robot_transport(bot), &about, 1, &answer, &fast), EB_OK);
+	return eb_answer_value(&answer, 6);
+}
+
+/* What a program leaves if it ends before the robot restarts. */
+static void leave_one_waiting(eb_robot *bot, size_t size)
+{
+	struct eb_answer answer;
+
+	for (size_t at = 0; at < size; at += EB_MESSAGE_DATA) {
+		const struct eb_message piece = {
+			.what = EB_MESSAGE_UPDATE,
+			.offset = (uint32_t)at,
+			.total = (uint32_t)size,
+			.data = firmware + at,
+			.size = size - at < EB_MESSAGE_DATA ? size - at : EB_MESSAGE_DATA,
+		};
+
+		CHECK_EQ(eb_protocol_ask(eb_robot_transport(bot), &piece, 1, &answer, &fast), EB_OK);
+		CHECK_EQ(answer.result, EB_ANSWER_OK);
+	}
+	CHECK_EQ(update_state(bot), EB_UPDATE_READY);
+}
+
+static void test_a_new_firmware(void)
+{
+	eb_robot *bot = robot_that(EB_LOOPBACK_TAKES_IT, &fast);
+	size_t size = make_firmware(3, 14, 15);
+
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, make_clip(5000)), EB_OK);
+	CHECK_EQ(eb_sync(bot), EB_OK);
+	CHECK(runs(bot, 3, 2, 0));
+	CHECK_EQ(eb_update(bot, firmware, size), EB_OK);
+	CHECK(runs(bot, 3, 14, 15));
+	CHECK_EQ(eb_robot_transport(bot)->release, 0x03ef);
+	CHECK(eb_send_progress(bot) < 0.0f);
+
+	/* All goes on as before. */
+	CHECK_EQ(eb_sync(bot), EB_OK);
+	CHECK_EQ(eb_wait(bot), EB_OK);
+	CHECK_EQ(eb_frames(bot), 2);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), 1);
+
+	/* The one that it has is not sent again: this would fail. */
+	eb_loopback_updates(eb_robot_transport(bot)->ctx, EB_LOOPBACK_FAILS);
+	CHECK_EQ(eb_update(bot, firmware, size), EB_OK);
+	CHECK(runs(bot, 3, 14, 15));
+
+	/* An older one is as good as any. */
+	eb_loopback_updates(eb_robot_transport(bot)->ctx, EB_LOOPBACK_TAKES_IT);
+	CHECK_EQ(eb_update(bot, firmware, make_firmware(3, 2, 1)), EB_OK);
+	CHECK(runs(bot, 3, 2, 1));
+
+	/* It has this one, but another would take its place with the next restart. */
+	leave_one_waiting(bot, make_firmware(3, 9, 9));
+	CHECK_EQ(eb_update(bot, firmware, make_firmware(3, 2, 1)), EB_OK);
+	CHECK(runs(bot, 3, 2, 1));
+	CHECK_EQ(update_state(bot), EB_UPDATE_NONE);
+	eb_free(bot);
+}
+
+static void test_a_new_firmware_that_does_not_stay(void)
+{
+	static const struct {
+		enum eb_loopback_update how;
+		int result;
+		const char *words;
+	} robots[] = {
+		{ EB_LOOPBACK_CANNOT, EB_ERR_NOT_SUPPORTED, "bootloader" },
+		{ EB_LOOPBACK_REFUSES, EB_ERR_INVALID, "damaged" },
+		{ EB_LOOPBACK_FAILS, EB_ERR_FIRMWARE, "flash" },
+		{ EB_LOOPBACK_GOES_BACK, EB_ERR_FIRMWARE, "did not work" },
+		{ EB_LOOPBACK_DOES_NOT_KEEP, EB_ERR_FIRMWARE, "did not work" },
+		{ EB_LOOPBACK_STAYS_AWAY, EB_ERR_TIMEOUT, "plug it in again" },
+	};
+	const size_t size = make_firmware(3, 3, 0);
+
+	for (size_t i = 0; i < sizeof(robots) / sizeof(robots[0]); i++) {
+		int gone = robots[i].how == EB_LOOPBACK_STAYS_AWAY;
+		eb_robot *bot = robot_that(robots[i].how, &fast);
+
+		CHECK_EQ(eb_update(bot, firmware, size), robots[i].result);
+		CHECK(strstr(eb_last_error(bot), robots[i].words) != NULL);
+		CHECK(eb_send_progress(bot) < 0.0f);
+		CHECK_EQ(eb_is_connected(bot), !gone);
+		CHECK_EQ(eb_sync(bot), gone ? EB_ERR_NOT_CONNECTED : EB_OK);
+		if (!gone && robots[i].how != EB_LOOPBACK_DOES_NOT_KEEP) {
+			CHECK(runs(bot, 3, 2, 0));
+		}
+		eb_free(bot);
+	}
+}
+
+/* What is no firmware, and what is no robot. */
+static void test_what_cannot_be_an_update(void)
+{
+	struct order order = { 0 };
+	struct eb_transport t = { "order", order_read, order_write, order_close, &order, EB_RELEASE_MESSAGES };
+	struct flaky f = { 0 };
+	const size_t size = make_firmware(3, 3, 0);
+	eb_robot *bot = eb_new();
+	char error[100];
+
+	CHECK_EQ(eb_update(NULL, firmware, size), EB_ERR_INVALID);
+	CHECK_EQ(eb_update(bot, NULL, size), EB_ERR_INVALID);
+	CHECK_EQ(eb_update(bot, firmware, size), EB_ERR_NOT_CONNECTED);
+	CHECK_EQ(eb_loopback_open(&order.inner, error, sizeof(error)), EB_OK);
+	CHECK_EQ(eb_connect_transport(bot, &t, &fast), EB_OK);
+	CHECK_EQ(eb_update(bot, clip, make_clip(5000)), EB_ERR_INVALID);
+	CHECK(strstr(eb_last_error(bot), "zephyr.signed.bin") != NULL);
+	CHECK_EQ(order.n, 0);
+	/* A link that would not find the robot again: only the question goes out. */
+	CHECK_EQ(eb_update(bot, firmware, size), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(order.n, 1);
+	eb_free(bot);
+
+	/* The cable comes off half way. */
+	bot = eb_new();
+	f.good_reads = 5;       /* a status and an answer for the question, and for a piece */
+	f.gone = 1;
+	connect_flaky(bot, &f);
+	eb_robot_transport(bot)->release = EB_RELEASE_MESSAGES;
+	eb_robot_transport(bot)->reopen = flaky_reopen;
+	CHECK_EQ(eb_update(bot, firmware, size), EB_ERR_DISCONNECTED);
+	CHECK(!eb_is_connected(bot));
+	CHECK(eb_send_progress(bot) < 0.0f);
+	eb_free(bot);
+}
+
+struct updating {
+	eb_robot *bot;
+	size_t size;
+	int result, frame, clip;
+};
+
+static EB_THREAD_FN(updates)
+{
+	struct updating *u = arg;
+
+	u->result = eb_update(u->bot, firmware, u->size);
+	return EB_THREAD_DONE;
+}
+
+static EB_THREAD_FN(sends_a_frame)
+{
+	struct updating *u = arg;
+
+	u->frame = eb_sync(u->bot);
+	return EB_THREAD_DONE;
+}
+
+static EB_THREAD_FN(sends_a_clip_too)
+{
+	struct updating *u = arg;
+
+	u->clip = eb_send_clip(u->bot, "wave.ebc", clip, 5000);
+	return EB_THREAD_DONE;
+}
+
+/* Meanwhile, the robot is away: the frame and the clip of other threads wait. Then it comes back,
+ * or the program does not wait for it any longer. */
+static void test_while_the_robot_restarts(void)
+{
+	static const struct eb_timing patient = { 1, 3, 50, 1, 3, 1, 60000 };
+
+	for (int ends = 0; ends < 2; ends++) {
+		eb_robot *bot = robot_that(EB_LOOPBACK_STAYS_AWAY, &patient);
+		struct updating u = { bot, make_firmware(3, 3, 0), 1, 1, 1 };
+		eb_thread updater, framer, clipper;
+		uint64_t start = eb_clock_ms();
+
+		CHECK_EQ(eb_thread_start(&updater, updates, &u), 0);
+		while (eb_send_progress(bot) < 1.0f && eb_clock_ms() - start < 30000) {
+			rest_ms(1);
+		}
+		CHECK(eb_send_progress(bot) == 1.0f);
+		rest_ms(20);
+		make_clip(5000);
+		CHECK_EQ(eb_thread_start(&framer, sends_a_frame, &u), 0);
+		CHECK_EQ(eb_thread_start(&clipper, sends_a_clip_too, &u), 0);
+		rest_ms(20);
+		CHECK_EQ(u.result, 1);          /* all are still at it */
+		CHECK_EQ(u.frame, 1);
+		CHECK_EQ(u.clip, 1);
+		if (ends) {
+			CHECK_EQ(eb_disconnect(bot), EB_OK);
+		} else {
+			eb_loopback_updates(eb_robot_transport(bot)->ctx, EB_LOOPBACK_TAKES_IT);
+		}
+		eb_thread_join(updater);
+		eb_thread_join(framer);
+		eb_thread_join(clipper);
+		CHECK_EQ(u.result, ends ? EB_ERR_NOT_CONNECTED : EB_OK);
+		CHECK_EQ(u.frame, ends ? EB_ERR_NOT_CONNECTED : EB_OK);
+		CHECK_EQ(u.clip, ends ? EB_ERR_NOT_CONNECTED : EB_OK);
+		CHECK_EQ(eb_is_connected(bot), !ends);
+		if (!ends) {
+			CHECK_EQ(eb_wait(bot), EB_OK);
+			CHECK_EQ(eb_frames(bot), 1);
+			CHECK(runs(bot, 3, 3, 0));
+		}
+		eb_free(bot);
+	}
+}
+
 static void test_words_for_every_result(void)
 {
-	for (int r = EB_ERR_CARD; r <= EB_OK; r++) {
+	for (int r = EB_ERR_FIRMWARE; r <= EB_OK; r++) {
 		CHECK(strcmp(eb_strerror(r), "unknown error") != 0);
 	}
 	CHECK(strcmp(eb_strerror(-100), "unknown error") == 0);
@@ -861,10 +1191,26 @@ static int write_clip(const char *path)
 	return fclose(f) != 0;
 }
 
+/* And a firmware. */
+static int write_firmware(const char *path)
+{
+	const size_t size = make_firmware(3, 14, 15);
+	FILE *f = fopen(path, "wb");
+
+	if (f == NULL) {
+		return 1;
+	}
+	fwrite(firmware, size, 1, f);
+	return fclose(f) != 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 3 && strcmp(argv[1], "--clip") == 0) {
 		return write_clip(argv[2]);
+	}
+	if (argc == 3 && strcmp(argv[1], "--firmware") == 0) {
+		return write_firmware(argv[2]);
 	}
 	RUN(test_a_frame_reaches_the_robot);
 	RUN(test_the_image_stays_set);
@@ -886,6 +1232,11 @@ int main(int argc, char **argv)
 	RUN(test_older_firmware_is_not_asked);
 	RUN(test_frames_and_messages_take_turns);
 	RUN(test_a_clip_on_its_way);
+	RUN(test_what_a_firmware_file_says);
+	RUN(test_a_new_firmware);
+	RUN(test_a_new_firmware_that_does_not_stay);
+	RUN(test_what_cannot_be_an_update);
+	RUN(test_while_the_robot_restarts);
 	RUN(test_words_for_every_result);
 	return test_failures();
 }

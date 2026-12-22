@@ -1,8 +1,8 @@
 /*
  * electronbot-cli: check the link to the robot, show a test pattern on its
- * display and look after the clips on its microSD card, with nothing else
- * installed. The motors stay off unless --enable is given, and then the
- * joints are only held at 0 degrees.
+ * display, look after the clips on its microSD card and put a new firmware in
+ * it, with nothing else installed. The motors stay off unless --enable is
+ * given, and then the joints are only held at 0 degrees.
  *
  *   electronbot-cli [--robot WHERE] check
  *   electronbot-cli [--robot WHERE] [--enable] pattern [FRAMES]
@@ -10,6 +10,7 @@
  *   electronbot-cli [--robot WHERE] clips
  *   electronbot-cli [--robot WHERE] send FILE [NAME]
  *   electronbot-cli [--robot WHERE] remove NAME
+ *   electronbot-cli [--robot WHERE] update FIRMWARE
  *
  * WHERE as for eb_connect(): usb (the default), usb:VVVV:PPPP, loopback.
  * Exit status: 0 done, 1 the robot could not do it or a sensor does not
@@ -366,6 +367,47 @@ static int run_remove(eb_robot *bot, const char *name)
 	return run_clips(bot);
 }
 
+static void print_version(const char *what, const int v[3])
+{
+	printf("%s %d.%d.%d", what, v[0], v[1], v[2]);
+}
+
+/* Put a new firmware in the robot. */
+static int run_update(eb_robot *bot, const char *path)
+{
+	size_t size = 0;
+	uint8_t *data = read_file(path, &size);
+	double start = now();
+	int v[3];
+	int r;
+
+	if (data == NULL) {
+		printf("FAIL: cannot read %s\n", path);
+		return 1;
+	}
+	if (eb_get_firmware(bot, &v[0], &v[1], &v[2]) == EB_OK) {
+		print_version("the robot has", v);
+		printf("\n");
+	}
+	if (eb_firmware_file(data, size, &v[0], &v[1], &v[2]) == EB_OK) {
+		print_version("sending it", v);
+		printf(", %.1f KB; then it restarts. This takes half a minute or so: leave it "
+		       "plugged in\n", size / 1024.0);
+	}
+	fflush(stdout);
+	r = eb_update(bot, data, size);
+	free(data);
+	if (r == EB_OK) {
+		r = eb_get_firmware(bot, &v[0], &v[1], &v[2]);
+	}
+	if (r != EB_OK) {
+		return failed(bot, r);
+	}
+	print_version("ok: the robot runs", v);
+	printf(" (%.0f s)\n", now() - start);
+	return 0;
+}
+
 static int usage(void)
 {
 	fprintf(stderr,
@@ -375,9 +417,11 @@ static int usage(void)
 		"       electronbot-cli [--robot WHERE] clips\n"
 		"       electronbot-cli [--robot WHERE] send FILE [NAME]\n"
 		"       electronbot-cli [--robot WHERE] remove NAME\n"
+		"       electronbot-cli [--robot WHERE] update FIRMWARE\n"
 		"WHERE: usb (default), usb:VVVV:PPPP or loopback\n"
 		"FILE: a clip, made with python/ebclip.py. NAME says when the robot shows it:\n"
-		"wave.ebc and wave-2.ebc when somebody waves, and so on; any other, now and then\n");
+		"wave.ebc and wave-2.ebc when somebody waves, and so on; any other, now and then\n"
+		"FIRMWARE: what its build makes for this, zephyr.signed.bin\n");
 	return 3;
 }
 
@@ -388,6 +432,7 @@ static const struct {
 } commands[] = {
 	{ "check", 0, 0 }, { "pattern", 0, 1 }, { "senses", 0, 1 },
 	{ "clips", 0, 0 }, { "send", 1, 2 },    { "remove", 1, 1 },
+	{ "update", 1, 1 },
 };
 
 /* The number in a word, `other` with no word; 0 if it is no number above 0. */
@@ -454,8 +499,10 @@ int main(int argc, char **argv)
 		r = run_clips(bot);
 	} else if (strcmp(command, "send") == 0) {
 		r = run_send(bot, words[0], words[1]);
-	} else {
+	} else if (strcmp(command, "remove") == 0) {
 		r = run_remove(bot, words[0]);
+	} else {
+		r = run_update(bot, words[0]);
 	}
 	eb_free(bot);
 	return r;

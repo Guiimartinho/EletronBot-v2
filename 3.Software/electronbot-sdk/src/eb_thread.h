@@ -1,5 +1,5 @@
 /*
- * Threads, locks and condition variables: Win32 on Windows, POSIX threads
+ * Threads, locks, condition variables and a clock: Win32 on Windows, POSIX
  * elsewhere. Only what the SDK uses.
  */
 #ifndef EB_THREAD_H_
@@ -12,6 +12,7 @@
 #endif
 #include <windows.h>
 #include <process.h>
+#include <stdint.h>
 
 typedef SRWLOCK eb_mutex;
 typedef CONDITION_VARIABLE eb_cond;
@@ -54,9 +55,16 @@ static inline void eb_thread_join(eb_thread t)
 	CloseHandle(t);
 }
 
+/* Milliseconds, from an arbitrary start. */
+static inline uint64_t eb_clock_ms(void)
+{
+	return GetTickCount64();
+}
+
 #else /* POSIX */
 
 #include <pthread.h>
+#include <stdint.h>
 #include <time.h>
 
 typedef pthread_mutex_t eb_mutex;
@@ -90,6 +98,14 @@ static inline int eb_thread_start(eb_thread *t, eb_thread_fn fn, void *arg)
 }
 
 static inline void eb_thread_join(eb_thread t) { pthread_join(t, NULL); }
+
+static inline uint64_t eb_clock_ms(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
 
 #endif
 

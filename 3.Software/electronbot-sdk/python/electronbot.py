@@ -48,6 +48,7 @@ ERR_NO_CARD = -12
 ERR_NO_CLIP = -13
 ERR_CARD_FULL = -14
 ERR_CARD = -15
+ERR_FIRMWARE = -16
 
 if sys.platform == "win32":
     LIBRARY_NAME = "electronbot.dll"
@@ -149,6 +150,8 @@ def _declare(lib):
         "eb_send_clip": ([p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t], i),
         "eb_send_progress": ([p], f),
         "eb_remove_clip": ([p, ctypes.c_char_p], i),
+        "eb_update": ([p, ctypes.c_char_p, ctypes.c_size_t], i),
+        "eb_firmware_file": ([ctypes.c_char_p, ctypes.c_size_t] + 3 * [ctypes.POINTER(i)], i),
         "eb_set_extra": ([p, ctypes.c_char_p, ctypes.c_size_t], i),
         "eb_sync": ([p], i),
         "eb_wait": ([p], i),
@@ -171,6 +174,16 @@ def _declare(lib):
 def version(library=None):
     """The SDK library's version, as "MAJOR.MINOR.PATCH"."""
     return load_library(library).eb_version().decode()
+
+
+def firmware_version(data, library=None):
+    """The version of the firmware in a file for Robot.update() (its bytes), as
+    "MAJOR.MINOR.PATCH". ValueError if it is not one."""
+    raw = bytes(data)
+    numbers = [ctypes.c_int() for _ in range(3)]
+    if load_library(library).eb_firmware_file(raw, len(raw), *numbers) != OK:
+        raise ValueError("that is not a firmware for the robot: its build makes one, zephyr.signed.bin")
+    return ".".join(str(n.value) for n in numbers)
 
 
 def _bytes(data, size, what):
@@ -365,14 +378,27 @@ class Robot:
 
     @property
     def sending(self):
-        """For another thread, while send_clip() is at it: how much of the clip has gone, from
-        0 to 1. None when none is being sent."""
+        """For another thread, while send_clip() or update() is at it: how much of the file has
+        gone, from 0 to 1. None when none is being sent."""
         done = self._lib.eb_send_progress(self._handle())
         return None if done < 0 else done
 
     def remove_clip(self, name):
         """Remove a clip from the card. RobotError with ERR_NO_CLIP if it has no such clip."""
         self._check(self._lib.eb_remove_clip(self._handle(), _name(name)))
+
+    def update(self, data):
+        """Put a new firmware in the robot: the bytes of the file that its build makes for this,
+        zephyr.signed.bin. It returns when the robot runs the new one, in half a minute or so.
+        Another thread's frames go on until the robot restarts, and then they wait.
+
+        The robot needs this project's firmware, 3.2 or later, put there with its bootloader;
+        otherwise, RobotError with ERR_NOT_SUPPORTED. It always keeps a firmware that works: it
+        does not use a file that is damaged or for another board (ERR_INVALID), and it goes back
+        to the old one by itself if the new one does not work (ERR_FIRMWARE), in about 3 minutes.
+        ERR_TIMEOUT: it did not come back in time."""
+        raw = bytes(data)
+        self._check(self._lib.eb_update(self._handle(), raw, len(raw)))
 
     # --- the emulated robot -------------------------------------------------
 
