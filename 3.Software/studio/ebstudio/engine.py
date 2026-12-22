@@ -386,6 +386,7 @@ class Engine:
                 "fps": round((len(self.times) - 1) / span, 1) if span > 0 else 0.0,
                 "target": _rounded(joints.safe(self.target if p is None else {**self.target, **p.move.pose(p.t)})),
                 "joints": _rounded(self.measured),
+                "trouble": dict(link.trouble) if link else {},
                 "expression": self.expression,
                 "face": self.face.name,
                 "picture": self.picture is not None,

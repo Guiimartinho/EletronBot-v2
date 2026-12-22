@@ -386,6 +386,15 @@ def test_with_the_sdk():
         robot.bot.wait()
         frame, extra = robot.bot.loopback_received()
         assert frame == engine.image.tobytes() and extra[0] == 1
+        # If the Studio dies, the robot goes to rest a second later.
+        assert extra[25:27] == bytes([0xEB, round(10 * link.HOLD)])
+        assert engine.state()["trouble"] == {}
+        robot.bot.health = lambda: {"blocked": [3], "missing": [1, 6], "parked": False}
+        engine.tick(now[0])
+        assert engine.state()["trouble"] == {"left_pitch": "blocked", "head": "missing", "body": "missing"}
+        robot.bot.health = lambda: None         # the original firmware
+        engine.tick(now[0])
+        assert engine.state()["trouble"] == {}
         with pytest.raises(LinkError):
             link.SdkLink("usb:FFFF:FFFF")
     finally:

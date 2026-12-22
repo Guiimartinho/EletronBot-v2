@@ -21,9 +21,15 @@ class LinkError(RuntimeError):
     """The robot cannot be opened, or stopped answering. The message says why."""
 
 
+HOLD = 1.0      # seconds the robot holds its pose if the Studio is gone, then it goes to rest
+
+
 class SdkLink:
     """A robot through the host SDK (../../electronbot-sdk): "usb", "usb:VVVV:PPPP", or
-    "loopback", the one the SDK emulates."""
+    "loopback", the one the SDK emulates.
+
+    `trouble` is what the robot says is wrong with its joints: {name: "blocked"} for one that
+    met something and gave way, or "missing" for one whose servo does not answer."""
 
     def __init__(self, where: str, library: str | None = None):
         electronbot = _binding()
@@ -31,8 +37,10 @@ class SdkLink:
         self.where = where
         self.emulated = where == EMULATED
         self.detail = "electronbot-sdk " + electronbot.version(library)
+        self.trouble: dict[str, str] = {}
         try:
             self.bot = electronbot.Robot(where, library=library)
+            self.bot.set_hold(HOLD)
         except electronbot.RobotError as e:
             raise LinkError(str(e)) from None
 
@@ -42,6 +50,8 @@ class SdkLink:
             self.bot.set_image(rgb)
             self.bot.set_joints([pose[name] for name in NAMES], motors)
             self.bot.sync()
+            health = self.bot.health() or {}
+            self.trouble = {NAMES[j - 1]: what for what in ("blocked", "missing") for j in health.get(what, [])}
             return dict(zip(NAMES, self.bot.joints()))
         except self.error_type as e:
             raise LinkError(str(e)) from None
@@ -57,6 +67,7 @@ class PythonLink:
 
     def __init__(self):
         self.where, self.emulated, self.detail = EMULATED, True, "without the SDK"
+        self.trouble: dict[str, str] = {}
         self.at = dict.fromkeys(NAMES, 0.0)
         self.shown = None
         self.frames = 0

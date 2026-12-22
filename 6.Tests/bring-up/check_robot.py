@@ -94,14 +94,21 @@ def check_robot(where, library):
         try:
             bot.set_image(bytes(electronbot.FRAME_BYTES))
             bot.set_joints([0.0] * electronbot.JOINTS, enable=False)
-            bot.sync()
-            bot.wait()
+            for _ in range(2):      # the joints show in the frame after
+                bot.sync()
+                bot.wait()
         except electronbot.RobotError as e:
             return fail(f"the frame did not go through: {e}",
                         "Check the cable, and that the robot runs its firmware (not the bootloader).")
         ok("a black frame sent, motors off")
-        for name, angle in zip(JOINTS, bot.joints()):
-            print(f"         {name:20s} {angle:7.1f} deg")
+        health = bot.health()       # None with the original firmware
+        missing = health["missing"] if health else []
+        for number, (name, angle) in enumerate(zip(JOINTS, bot.joints()), 1):
+            print(f"         {name:20s} " + ("no answer from its servo" if number in missing else f"{angle:7.1f} deg"))
+        if missing:
+            return fail(f"{len(missing)} of {electronbot.JOINTS} servos do not answer",
+                        "Check their cables and power, and that each has its own ID\n"
+                        "(calibrate-servos.md). The display and the USB link work.")
     return True
 
 

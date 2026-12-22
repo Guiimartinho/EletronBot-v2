@@ -136,8 +136,13 @@ function showJoints() {
     s.input.disabled = !motors;
     const at = ((joints[joint] - s.min) / (s.max - s.min)).toFixed(4);
     if (s.at !== at) s.slide.style.setProperty('--at', s.at = at);
-    const text = `${Math.round(joints[joint])}°`.replace('-', '−');
-    if (s.output.textContent !== text) s.output.textContent = text;
+    const wrong = state.trouble[joint];
+    const text = wrong ? t(wrong) : `${Math.round(joints[joint])}°`.replace('-', '−');
+    if (s.output.textContent !== text) {
+      s.output.textContent = text;
+      s.output.title = wrong ? t(`${wrong}_help`) : '';
+      s.output.classList.toggle('wrong', Boolean(wrong));
+    }
   }
 }
 
