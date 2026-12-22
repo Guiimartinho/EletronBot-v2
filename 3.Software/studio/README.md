@@ -41,7 +41,8 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
 - **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
   move its arms by hand: the Studio records what the joints measure.
 - **Modes** turn on programs that make the robot do more, each in its own folder:
-  [*Imitate you*](../mimic/). They use the API below, like any other program.
+  [*Imitate you*](../mimic/) and the [*Voice assistant*](../voice-assistant/). They use the API below, like any other
+  program.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
 
@@ -65,7 +66,7 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 
 | Command | Arguments | |
 |---|---|---|
-| `joints` | `{"body": 30, "head": -5}` | Degrees. The joints: `head`, `left_roll`, `left_pitch`, `right_roll`, `right_pitch`, `body` ([ranges](../electronbot-sdk/README.md#use)) |
+| `joints` | `{"body": 30, "head": -5}` | Degrees. It ends a move being played, unless it has `"soft": true`. The joints: `head`, `left_roll`, `left_pitch`, `right_roll`, `right_pitch`, `body` ([ranges](../electronbot-sdk/README.md#use)) |
 | `center`, `stop` | | All joints to 0; stop where it is |
 | `face` | `{"expression": "happy", "seconds": 3}` | Without `seconds`, until it changes again |
 | | `{"look": [0.5, 0]}` | Where the eyes look, -1 to 1: right, down |

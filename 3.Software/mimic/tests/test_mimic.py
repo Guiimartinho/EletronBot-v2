@@ -207,7 +207,7 @@ def test_what_the_studio_is_told(models):
     for i in range(60):
         follower(figure.frame(i * 0.1), 1 + i * 0.1)
     assert notes == ["nobody", "following"]
-    assert len(page.of("joints")) == 60 and set(page.of("joints")[0]) == set(REST)
+    assert len(page.of("joints")) == 60 and set(page.of("joints")[0]) == {*REST, "soft"}
     assert any(f.get("expression") == "excited" for f in page.of("face"))       # it waved
     assert abs(page.of("face")[0]["look"][0]) < 0.2                     # they stand in front of it
     page.asked.clear()

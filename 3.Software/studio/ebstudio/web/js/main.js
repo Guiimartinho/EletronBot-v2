@@ -334,12 +334,20 @@ function showEditor() {
 
 const APPS = {
   mimic: { option: 'camera', label: (v) => (v === 'demo' ? t('camera_demo') : t('camera_n', { n: Number(v) + 1 })) },
+  voice: { option: 'brain', label: (v) => t(`brain_${v}`), more: () => ({ language: language() }) },
 };
 
+/** What a mode does, and what the choice made for it means. */
+function help(name, choice) {
+  const key = `${name}_help_${choice}`;
+  const words = t(key);
+  return words === key ? t(`${name}_help`) : words;
+}
+
 function buildApps() {
-  $('modes').hidden = !info.apps.length;
+  $('tab-modes').hidden = !info.apps.length;
   $('apps').replaceChildren(...info.apps.map(({ name, missing, options }) => {
-    const { option, label } = APPS[name] ?? {};
+    const { option, label, more = () => ({}) } = APPS[name] ?? {};
     const row = document.createElement('div');
     row.className = 'app';
     row.dataset.app = name;
@@ -352,13 +360,18 @@ function buildApps() {
       select.replaceChildren(...options[option].map((v) => new Option(label(v), v)));
       select.value = localStorage.getItem(`${name}.${option}`) ?? options[option][0];
       select.setAttribute('aria-label', t(`app_${name}`));
-      select.addEventListener('change', () => localStorage.setItem(`${name}.${option}`, select.value));
+      select.addEventListener('change', () => {
+        localStorage.setItem(`${name}.${option}`, select.value);
+        delete shown[`app ${name}`];
+        if (state) showApps();
+      });
       row.append(select);
     }
     input.addEventListener('change', () => {
-      attempt(api.ask('app', { name, on: input.checked, ...(option && input.checked ? { [option]: select.value } : {}) }));
+      const chosen = option && input.checked ? { [option]: select.value, ...more() } : {};
+      attempt(api.ask('app', { name, on: input.checked, ...chosen }));
     });
-    row.querySelector('.note').textContent = missing ? t('needs', { command: missing }) : t(`${name}_help`);
+    row.querySelector('.note').textContent = missing ? t('needs', { command: missing }) : help(name, select.value);
     return row;
   }));
 }
@@ -372,9 +385,10 @@ function showApps() {
     const select = row.querySelector('select');
     if (select) select.disabled = on;
     const { missing } = info.apps.find((a) => a.name === name);
-    if (!missing) row.querySelector('.note').textContent = note ? t(note) : t(`${name}_help`);
+    if (!missing) row.querySelector('.note').textContent = note ? t(note) : help(name, select?.value);
     row.classList.toggle('bad', !on && Boolean(note));
   }
+  $('running').hidden = !Object.values(state.apps).some((a) => a.on);
   if (!state.apps.mimic?.on) $('camera').hidden = true;
 }
 
@@ -499,6 +513,26 @@ api.addEventListener('display', async ({ detail }) => {
   }
   image.close();
 });
+
+function openTab(name) {
+  for (const tab of document.querySelectorAll('[role=tab]')) {
+    const open = tab.id === `tab-${name}`;
+    tab.setAttribute('aria-selected', String(open));
+    tab.tabIndex = open ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !open;
+  }
+  localStorage.setItem('tab', name);
+}
+for (const tab of document.querySelectorAll('[role=tab]')) {
+  tab.addEventListener('click', () => openTab(tab.id.slice(4)));
+  tab.addEventListener('keydown', ({ key }) => {
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+    const other = tab.nextElementSibling ?? tab.previousElementSibling;
+    openTab(other.id.slice(4));
+    other.focus();
+  });
+}
+openTab(localStorage.getItem('tab') === 'modes' ? 'modes' : 'joints');
 
 for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => view.view(button.dataset.view));
 $('xray').addEventListener('click', ({ currentTarget }) => {

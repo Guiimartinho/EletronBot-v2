@@ -55,15 +55,19 @@
   </section>
 
   <section class="panel right">
-    <div class="row">
-      <h2 data-i18n="joints"></h2>
-      <button type="button" id="center" class="quiet" data-i18n="center"></button>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-joints" aria-controls="page-joints" data-i18n="joints"></button>
+      <button type="button" role="tab" id="tab-modes" aria-controls="page-modes"><span data-i18n="modes"></span><i id="running" hidden></i></button>
     </div>
-    <div id="joints"></div>
-    <label class="check"><input type="checkbox" id="both"><span data-i18n="both_arms"></span></label>
-    <p id="limp" class="note" data-i18n="motors_off" hidden></p>
-    <div id="modes" hidden>
-      <h2 data-i18n="modes"></h2>
+    <div id="page-joints" role="tabpanel" aria-labelledby="tab-joints">
+      <div id="joints"></div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="both"><span data-i18n="both_arms"></span></label>
+        <button type="button" id="center" data-i18n="center"></button>
+      </div>
+      <p id="limp" class="note" data-i18n="motors_off" hidden></p>
+    </div>
+    <div id="page-modes" role="tabpanel" aria-labelledby="tab-modes" hidden>
       <div id="apps"></div>
     </div>
   </section>

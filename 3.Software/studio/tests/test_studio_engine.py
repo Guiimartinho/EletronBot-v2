@@ -201,6 +201,8 @@ def test_loop_pause_seek_and_stop(bench):
 def test_moving_a_joint_ends_the_move(bench):
     bench.engine.play(Library().get("dance"))
     bench.run(0.6)
+    bench.engine.set_joints({"head": 5}, soft=True)         # unless it is said softly
+    assert bench.run(0.1)["move"]["name"] == "dance"
     bench.engine.set_joints({"head": 5})
     state = bench.run(0.5)
     assert state["move"] is None and state["joints"]["head"] == 5

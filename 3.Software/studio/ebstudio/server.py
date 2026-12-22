@@ -54,7 +54,7 @@ class Studio:
         self.commands = {
             "robot": lambda a: engine.connect(_text(a, "where")),
             "motors": lambda a: engine.set_motors(bool(a.get("on"))),
-            "joints": engine.set_joints,
+            "joints": lambda a: engine.set_joints({k: v for k, v in a.items() if k != "soft"}, a.get("soft") is True),
             "center": lambda a: engine.center(),
             "face": self._face,
             "speak": lambda a: engine.speak(_number(a, "level")),
