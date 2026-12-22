@@ -10,7 +10,7 @@ the printed parts of its body, ready to send to a printing service.
 [`animation/electronbot.mp4`](animation/electronbot.mp4) is the same in 720 x 720 pixels (1.6 MB).
 
 - **The assembly** shows the author's CAD assembly part by part, from the inside out. The
-  order is the film's: his notes link a builder's video of the real one. The right arm is the left
+  order is the film's: the original README links builders' videos of the real one. The right arm is the left
   one mirrored (the model has only that one). The boards are the KiCad ones, with their
   components and tracks ([`1.Hardware/kicad/`](../1.Hardware/kicad/)), and each servo gets
   its ServoDrive.
@@ -83,7 +83,7 @@ From the CAD model and the [author's notes](../legacy/enREADME.md):
 | Micro servo, 4.3 g class | 5 | neck and the four arm joints; board replaced by a ServoDrive |
 | Micro servo SG90 (9 g) | 1 | waist; board replaced by a ServoDrive |
 | Watch crystal, 31.5 mm diameter | 1 | face glass |
-| USB camera module | 1 | soldered to the SensorBoard (the author's model is linked in his notes) |
+| USB camera module | 1 | soldered to the SensorBoard (the author's model is linked in the original README) |
 | Boards | | head board, SensorBoard, BaseConnector and six ServoDrive: [`1.Hardware/kicad/`](../1.Hardware/kicad/) |
 | FFC cable, 8 pins, 0.5 mm pitch | 1 | BaseConnector to SensorBoard (the body turns, so the cable is flexible) |
 
@@ -91,8 +91,8 @@ From the CAD model and the [author's notes](../legacy/enREADME.md):
 
 The author's advice:
 
-- **HP Multi Jet Fusion nylon** at a printing service. He suggests JLC's 3D printing
-  service and puts the whole set at 200 to 300 CNY.
+- **HP Multi Jet Fusion nylon** at a printing service: JLC's 3D printing service, for
+  200 to 300 CNY the whole set.
 - FDM may not be accurate enough for the gears.
 - LCD resin works, but supports can leave the surfaces uneven and the parts are
   not strong enough.
@@ -105,7 +105,7 @@ subtract its offset from `manifest.csv`.
 Assembly notes from the author: some servo mounting tabs must be cut short to fit
 (fix the servos with hot glue); the small servos lose their back cover when the
 board is replaced and are closed with M1 x 10 mm screws; polish and grease the arm
-push rods so they slide easily. His notes link an assembly video by another builder.
+push rods so they slide easily. The original README links two builders' assembly videos.
 
 ## Rebuilding the kit
 

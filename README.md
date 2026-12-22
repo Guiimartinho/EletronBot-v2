@@ -2,58 +2,99 @@
 
 <div align="center">
 
-<i>A downstream continuation of <a href="https://github.com/peng-zhihui/ElectronBot">peng-zhihui/ElectronBot</a> — a WALL-E/EVE-style 6-DOF mini desktop robot with a round LCD face, an onboard camera, and USB control.</i>
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+<i>The mini desktop robot created by <a href="https://github.com/peng-zhihui">peng-zhihui (稚晖君)</a>, continued: software for Windows and Linux, firmware on Zephyr, boards in KiCad, and tests for all of it.</i>
 
 <br>
 
 <img src="4.CAD-Model/animation/electronbot.gif" width="480" alt="The robot comes apart, is assembled part by part with its boards, then moves its six joints">
 
-<i>The assembly and the movements, from the author's CAD model and this fork's KiCad boards (<a href="4.CAD-Model/README.md#animation">how it is made</a>, <a href="4.CAD-Model/animation/electronbot.mp4">video</a>)</i>
+<i>The assembly and the six joints, from the original CAD model and this version's KiCad boards (<a href="4.CAD-Model/README.md#animation">how it is made</a>, <a href="4.CAD-Model/animation/electronbot.mp4">video</a>)</i>
 
 </div>
 
 ---
 
-## About this fork
+## The original project
 
-This repository keeps the **full original history** of the upstream ElectronBot project and builds new work on top of it. The goal of v2 is to extend the robot with new capabilities (starting with a face-tracking webcam mode) and to modernize the firmware/host software. The host software runs on **Windows 10/11 and Linux**.
+**ElectronBot was created by [peng-zhihui (稚晖君)](https://github.com/peng-zhihui)**: the idea, the mechanics, the electronics, the firmware and the software. All of it was shared as open source, and this repository exists thanks to that:
 
-> **All new work in this repository — code, documentation, comments, and file names — is written in English.**
+> **[github.com/peng-zhihui/ElectronBot](https://github.com/peng-zhihui/ElectronBot)** · video on [YouTube](https://www.youtube.com/watch?v=F29vrvUwqS4) and [bilibili](https://www.bilibili.com/video/BV1ka411b76m/) · GPL-3.0
 
-The robot is intentionally "thin": all rendering and motion planning happen on a host PC, which streams a 240×240 RGB face image plus 6 joint set-points to the robot over a single USB cable. See the architecture analysis below for the full data/control flow.
+This repository continues that work. It keeps the original's whole Git history, and the original files are in [`legacy/`](legacy/), unedited, with the original README in [Chinese](legacy/README.md) and [English](legacy/enREADME.md). If you like the robot, give the original a star.
 
-## Original and new work
+These people contributed to the original, and their work is in it too:
 
-- **[`legacy/`](legacy/) is the original project by peng-zhihui**, exactly as upstream has it: the folders `1.Hardware` to `6.Tests` and the author's README in [Chinese](legacy/README.md) and [English](legacy/enREADME.md). Nothing in it is edited here.
-- **Everything else is this fork's work**, sorted into the same numbered folders as the original. The one exception is [`LICENSE`](LICENSE), the original license, which covers the whole repository.
+| Who | What |
+|---|---|
+| [gyxkgz](https://github.com/gyxkgz) (Guo Yaoxin) | The smaller servo firmware, on the STM32 LL library, and its fixes |
+| [dbgba](https://github.com/dbgba) | The AutoHotkey pack, with its demos |
+| [jinsonli](https://github.com/jinsonli) | The servo tuning tool (ServoToolKit), and the [voice version](https://github.com/jinsonli/ElectronBot-Voice) |
+| [imliubo](https://github.com/imliubo) | Electron Studio for Linux |
+| [eagleanurag](https://github.com/eagleanurag) (Anurag Pandey) | The English README |
+| [leazer](https://github.com/leazer) | The table of the servos' I2C commands |
+| [oooooohmygosh](https://space.bilibili.com/38053181) | The emoji animations |
+| [数码甲鱼的简单生活](https://space.bilibili.com/1668139036) and [绿荫阿广](https://space.bilibili.com/25228512) | The assembly tutorials on video |
 
-## Repository layout
+## What this version adds
 
-| Folder | What it is | Verified now |
+| | Original ElectronBot | This version (v2) |
 |---|---|---|
-| [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five Altium boards of `legacy/1.Hardware` converted to KiCad 10 (schematic, PCB, libraries), with the conversion tools, and [in 3D](1.Hardware/kicad/README.md#in-3d) | Netlists match the Altium schematics 1:1; no unrouted net; every part has its 3D model |
-| [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Feasibility study and MCU choice for an RTOS-capable joint board | n/a |
-| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; programs for the original robot keep working, and Windows installs its driver (WinUSB) by itself | Builds; 15 tests against an emulated LCD, servos and USB host; boots on Renode; not flashed yet |
-| [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Phase 3: reference servo firmware on Zephyr (`nucleo_g431rb`; the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware; not on a real board yet |
-| [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The host SDK: a C library on libusb-1.0 and a Python binding that drive the robot from Windows, Linux and macOS, with an emulated robot and the original SDK's `AHK_*` calls | Builds with Visual Studio, MinGW-w64 and GCC, and its tests pass, on Windows 10 and Linux; not run on the robot yet |
-| [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | Phase 1: face-tracking virtual webcam (Python, drives the robot through the host SDK), with an emulator of the robot | 114 tests and a closed-loop run against the emulator, on Windows 10 and Linux; not run on the robot yet |
-| [`4.CAD-Model/`](4.CAD-Model/) | The [animation](4.CAD-Model/README.md#animation) of the assembly and of the six joints, and the 3D-print kit: the printed parts as binary STL with English names, quantities, and the other parts to buy | The joints' ranges, axes and mechanism in the animation match the firmware and the CAD model; every part of the kit is closed and printable |
-| [`5.Docs/`](5.Docs/) | This fork's analysis, roadmap, and plans (see [Documentation](#documentation)) | — |
-| [`6.Tests/bring-up/`](6.Tests/bring-up/) | Phase 0: setting the robot up from Windows 10/11 or Linux (firmware, driver or udev rule, servo calibration), and `check_robot.py`, which checks the link | The check passes against the emulated robot on Windows 10 and Linux; the steps on the robot wait for the hardware |
-| [`6.Tests/ci/`](6.Tests/ci/) | The CI: builds, tests, coverage and emulation of all of the above, in one Docker container that publishes an HTML report | Every stage passes |
+| **Computer** | The SDK drives the robot from Windows | Windows 10/11 and Linux |
+| **Driver on Windows** | Installed by hand, with Windows' driver signature check turned off | Windows installs it by itself, with this version's firmware |
+| **PC library (SDK)** | C++ DLLs that need OpenCV and the libusb-win32 driver | One small C library on libusb-1.0, with a Python binding and a command-line tool. It keeps the original's `AHK_*` calls, and can emulate the robot |
+| **Webcam** | A demo that puts your face on the robot's display and waves | An app that turns the robot to follow you, shows live eyes, and gives a virtual camera for video calls |
+| **Head firmware** | STM32 HAL and FreeRTOS | Zephyr, with the same USB protocol. A servo that stops answering no longer stops the display and the USB |
+| **Servo firmware** | For the STM32F042, in HAL and LL versions | The original stays; a Zephyr version is a reference for a larger chip |
+| **Boards** | Altium Designer, and Gerber files | Also in KiCad 10, which is free: the same connections and routing, [3D images](1.Hardware/kicad/README.md#in-3d), STEP and GLB |
+| **Mechanics** | The CAD model (STEP and Fusion 360) | Also 17 parts ready to print, with the list of what to buy, and the animation above |
+| **Animation studio** | Electron Studio, on Unity | Not changed: it is in `legacy/` |
+| **Tests** | A display test, run by hand on the robot | 193 Python tests, 26 firmware tests on emulated hardware and 5 test programs for the PC library, run in one Docker container that publishes a report |
+| **Guides** | README in Chinese and English | Setup and calibration on Windows and Linux, architecture, USB protocol, and the status of each part |
 
-The `STATUS.md` files in these folders say exactly what is verified and what still needs hardware.
+> **This version has not run on a real robot yet.** Everything in its column was checked with tests and emulation. The `STATUS.md` file of each folder says what still waits for the hardware.
+
+## Try it
+
+**Without the robot**, on Windows or Linux: the webcam app follows a person in an emulated room.
+
+```bash
+cd 3.Software/webcam-follow
+pip install -r requirements.txt
+python models/fetch.py                          # the face detector's model (230 KB)
+python main.py --sim --preview --no-vcam
+```
+
+**With the robot:** [`6.Tests/bring-up/SETUP.md`](6.Tests/bring-up/SETUP.md) goes from the firmware to the calibrated servos, on Windows 10/11 or Linux.
+
+## What is where
+
+[`legacy/`](legacy/) is the original project, and nothing in it is edited. Everything else is this version's work, in the same numbered folders. The one exception is [`LICENSE`](LICENSE), the original's, which covers the whole repository.
+
+| Folder | What it is | Checked so far |
+|---|---|---|
+| [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five boards converted from Altium to KiCad 10, with the conversion tools, and [in 3D](1.Hardware/kicad/README.md#in-3d) | Netlists match the Altium schematics 1:1; no unrouted net; every part has its 3D model |
+| [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Study of a joint board with a chip large enough for an RTOS | n/a |
+| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | The head firmware (STM32F405) on Zephyr. Programs for the original robot keep working | Builds; 15 tests against an emulated display, servos and USB host; boots on Renode |
+| [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | A servo firmware on Zephyr, for the `nucleo_g431rb` (the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware |
+| [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The PC library: C on libusb-1.0, a Python binding, a command-line tool, and an emulated robot | Builds with Visual Studio, MinGW-w64 and GCC, and passes its tests, on Windows 10 and Linux |
+| [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | The webcam that follows your face, with an emulator of the robot | 114 tests and a full run against the emulator, on Windows 10 and Linux |
+| [`4.CAD-Model/`](4.CAD-Model/) | The [animation](4.CAD-Model/README.md#animation), and the kit of printed parts (STL, named in English) | The movements match the firmware's ranges and the CAD model; every part of the kit is closed and printable |
+| [`5.Docs/`](5.Docs/) | Analysis of the original, roadmap and plans | n/a |
+| [`6.Tests/bring-up/`](6.Tests/bring-up/) | Setting the robot up, and `check_robot.py`, which checks the link | The check passes against the emulated robot on Windows 10 and Linux |
+| [`6.Tests/ci/`](6.Tests/ci/) | The builds, tests, coverage and emulation of all of the above, in one Docker container that publishes an HTML report | Every stage passes |
 
 ## Tests
 
-Everything that can be checked without the robot runs in the CI, [`6.Tests/ci/`](6.Tests/ci/README.md): one Docker container with Zephyr 4.5.1, its SDK and Renode, which publishes an HTML report.
+Everything that can be checked without the robot runs in [`6.Tests/ci/`](6.Tests/ci/README.md): one Docker container with Zephyr 4.5.1, its SDK and Renode.
 
 | Stage | What runs | Last result |
 |---|---|---|
-| `sdk` | The host SDK built for Linux with coverage and tested (`ctest`), then cross-compiled for Windows x64 | 5 test programs pass; 77% line coverage |
+| `sdk` | The PC library, built for Linux and tested, then built for Windows x64 | 5 test programs pass; 77% line coverage |
 | `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 193 tests pass; 96% line coverage |
 | `webcam` | The webcam app driving its emulated robot through a 14 s visit | The face is found in all 345 frames in which the person is in view, and never while they are away |
-| `zephyr` | Twister on `native_sim`: the firmware against an emulated LCD, servos and USB host | 26 tests pass; 89% line coverage of the firmware sources |
+| `zephyr` | The firmware against an emulated display, servos and USB host (Twister, `native_sim`) | 26 tests pass; 89% line coverage of the firmware sources |
 | `builds` | The firmware for the real boards | Head: 114 KB of flash; servo: 55 KB |
 | `renode` | The head firmware booted on an emulated STM32F405 | 2 tests pass |
 
@@ -63,30 +104,24 @@ The Python tests also run without the container, from the repository root:
 python -m pytest 2.Firmware 3.Software 4.CAD-Model 6.Tests/bring-up -q
 ```
 
-A few are skipped there when what they need is missing: the CAD export, the YuNet model, OpenCV's contrib trackers, or the host SDK (the webcam tests build it when CMake and a C compiler are there).
+A few are skipped there when what they need is missing: the CAD export, the YuNet model, OpenCV's contrib trackers, or the PC library (the webcam tests build it when CMake and a C compiler are there).
 
-Still pending hardware: flashing, the first USB enumeration (Windows installing WinUSB from our firmware's descriptors), and anything that touches the real USB, SPI, I2C or servos. Each `STATUS.md` lists them.
-
-The Zephyr head firmware keeps the **original's wire protocol** ([`protocol.h`](2.Firmware/electronbot-zephyr/src/protocol.h)). The host SDK speaks it from its own side ([`eb_protocol.h`](3.Software/electronbot-sdk/src/eb_protocol.h)), and the firmware's tests run the SDK's code against the firmware. On the robot, the acceptance tests are `electronbot-cli`, the webcam app, and the original `legacy/6.Tests/TestDisplayUSB/_Released/Windows EXE/Sample.exe` (with the libusb-win32 driver bound by Zadig).
+Still waiting for the hardware: flashing, the first USB connection (Windows installing the driver by itself), and anything that touches the real USB, SPI, I2C or servos. On the robot, the acceptance tests are `electronbot-cli`, the webcam app, and the original `Sample.exe`.
 
 ## Documentation
 
-| Document | Description |
+| Document | What it has |
 |---|---|
-| [Architecture analysis](5.Docs/architecture-analysis.md) | In-depth analysis of the whole project (hardware, firmware, host, protocol) |
-| [Roadmap](5.Docs/roadmap.md) | v2 roadmap: the phased plan and its risks, and where each phase stands |
-| [Phase 1 — Face-tracking webcam](5.Docs/phase-1-webcam-follow.md) | Implementation plan for the face-tracking virtual webcam |
-| [Recommendations for upstream](5.Docs/recommendations-upstream.md) | Constructive feedback for the original maintainers |
+| [Architecture analysis](5.Docs/architecture-analysis.md) | The whole original project: hardware, firmware, PC software and protocol |
+| [Roadmap](5.Docs/roadmap.md) | The phased plan and its risks, and where each phase stands |
+| [Webcam plan](5.Docs/phase-1-webcam-follow.md) | How the face-tracking webcam was planned |
+| [Recommendations for upstream](5.Docs/recommendations-upstream.md) | Constructive feedback for the original project |
+| [Merging upstream](5.Docs/merging-upstream.md) | How to bring new work from the original into this repository |
 
-PDF renders of the analysis, roadmap, and phase-1 plan sit next to their Markdown sources. They were made before the original project moved into `legacy/`, so their paths into it lack that prefix, and before later corrections: the Markdown is current.
+The PDFs next to the first three were made before the original moved into `legacy/` and before later corrections: the Markdown is current.
 
-## Merging upstream
+New work in this repository (code, documentation, comments and file names) is in English. This page also has a [version in Portuguese](README.pt-BR.md).
 
-The `upstream` remote (peng-zhihui/ElectronBot, quiet since February 2025) can still be merged. Git's rename detection applies upstream edits of the original files inside `legacy/`. Files that upstream adds need a look:
+## License
 
-- In an existing original folder (for example `1.Hardware/BaseConnector/`), Git reports a "file location" conflict that suggests the path in `legacy/`; `git -c merge.directoryRenames=true merge upstream/main` puts them there directly.
-- In a new folder, or directly under a numbered folder, they land among this fork's work. Move them into `legacy/` before committing the merge.
-
-## Credits & license
-
-Original project and hardware/firmware/software design by **[peng-zhihui](https://github.com/peng-zhihui)**, preserved in [`legacy/`](legacy/). This fork is distributed under the same license, GPL-3.0 — see [LICENSE](LICENSE).
+GPL-3.0, the original's license: see [LICENSE](LICENSE). The original ElectronBot is copyright of peng-zhihui and the people who contributed to it; what this version adds is shared under the same terms.

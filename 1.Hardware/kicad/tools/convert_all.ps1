@@ -10,8 +10,8 @@
   Existing output folders are replaced only with -Force. Windows and KiCad 10 only.
 
 .EXAMPLE
-  .\convert_all.ps1 -KiCadBin 'E:\KiCAD\bin' -Force
-  .\convert_all.ps1 -KiCadBin 'E:\KiCAD\bin' -Board ServoDrive -Force
+  .\convert_all.ps1 -KiCadBin 'C:\Program Files\KiCad\10.0\bin' -Force
+  .\convert_all.ps1 -KiCadBin 'C:\Program Files\KiCad\10.0\bin' -Board ServoDrive -Force
 #>
 param(
   [string]$KiCadBin = "$env:ProgramFiles\KiCad\10.0\bin",
