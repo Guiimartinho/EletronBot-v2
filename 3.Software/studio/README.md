@@ -14,6 +14,10 @@ pip install -r requirements.txt     # Python 3.10 or later: aiohttp, numpy, pill
 python studio.py
 ```
 
+The [modes](#use) need more packages. If other projects share your Python, give the robot its own:
+`python -m venv .venv`, then `.venv\Scripts\activate` (Windows) or `source .venv/bin/activate` (Linux), before
+the lines above.
+
 The page opens at <http://127.0.0.1:8023/>, in English or Portuguese. Nothing comes from the
 internet. The robot is the one on USB if there is one, or else an emulated one:
 
@@ -41,8 +45,8 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
 - **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
   move its arms by hand: the Studio records what the joints measure.
 - **Modes** turn on programs that make the robot do more, each in its own folder:
-  [*Imitate you*](../mimic/) and the [*Voice assistant*](../voice-assistant/). They use the API below, like any other
-  program.
+  [*Imitate you*](../mimic/), the [*Voice assistant*](../voice-assistant/) and [*React to the computer*](../pc-events/). They use
+  the API below, like any other program.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
 
@@ -78,7 +82,8 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 | `motors` | `{"on": true}` | |
 | `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off |
 | `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
-| `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it away |
+| `card` | `{"text": "14:30", "title": "Meeting", "icon": "calendar", "color": "#5fd7ff", "seconds": 5}` | A few words on the display. Icons: `battery`, `bell`, `calendar`, `check`, `chip`, `clock`, `cross`, `home`, `light`, `message`, `music`, `warm`, `warning` |
+| `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it, or a card, away |
 
 ```bash
 curl -X POST http://127.0.0.1:8023/api/play -d '{"name": "wave"}'
@@ -122,6 +127,7 @@ where it was.
 | `ebstudio/engine.py` | Runs the robot, 30 times a second: joints, face, moves, recording |
 | `ebstudio/joints.py` | The joints' ranges and speeds, and the rule for raised arms |
 | `ebstudio/faces.py` | Draws the eyes: 17 expressions, from numbers, after the original ones by [oooooohmygosh](https://space.bilibili.com/38053181) |
+| `ebstudio/cards.py` | Icons and words for the round display |
 | `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
 | `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |
 | `ebstudio/server.py` | The page and the API |

@@ -27,12 +27,15 @@ class App(NamedTuple):
     script: str
     needs: tuple[str, ...]          # Python modules
     options: dict[str, tuple]       # what the page may choose: {option: allowed values}
+    several: tuple[str, ...] = ()   # the options of which it may choose more than one
 
 
 APPS = {app.name: app for app in (
     App("mimic", "mimic", "mimic.py", ("cv2", "numpy"), {"camera": ("0", "1", "2", "3", "demo")}),
     App("voice", "voice-assistant", "voice.py", ("faster_whisper", "piper_tts", "sounddevice"),
         {"brain": ("offline", "local", "claude"), "language": ("pt", "en")}),
+    App("events", "pc-events", "events.py", ("numpy", "psutil", "soundcard"),
+        {"sources": ("presence", "music", "notifications", "clock", "load", "battery"), "language": ("pt", "en")}, ("sources",)),
 )}
 
 
@@ -62,7 +65,8 @@ class Runner:
             raise ValueError(words)
         extra = []
         for option, value in chosen.items():
-            if str(value) not in self.app.options.get(option, ()):
+            values = str(value).split(",") if option in self.app.several else [str(value)]
+            if not set(values) <= set(self.app.options.get(option, ())):
                 raise ValueError(f"{self.app.name}: no such {option}: {value!r}")
             extra += [f"--{option}", str(value)]
         self.note = "starting"
@@ -82,7 +86,7 @@ class Runner:
                 self.lines.append(line)
                 log.info("%s: %s", self.app.name, line)
         code = process.wait()
-        if process is self.process and code != 0 and self.note in ("starting", "following", "waiting", "attentive", ""):
+        if process is self.process and code != 0 and self.note in ("starting", "following", "waiting", "attentive", "watching", "dancing", "sleeping", ""):
             self.note = self.lines[-1] if self.lines else f"it ended with code {code}"
 
     def stop(self, seconds: float = 4.0) -> None:
@@ -117,7 +121,8 @@ class Apps:
             runner.stop()
 
     def info(self) -> list[dict]:
-        return [{"name": name, "missing": r.missing(), "options": {k: list(v) for k, v in r.app.options.items()}}
+        return [{"name": name, "missing": r.missing(), "options": {k: list(v) for k, v in r.app.options.items()},
+                 "several": list(r.app.several)}
                 for name, r in self.runners.items()]
 
     def state(self) -> dict[str, dict]:

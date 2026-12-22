@@ -20,6 +20,7 @@ import numpy as np
 from PIL import Image, ImageOps, ImageSequence
 
 from . import joints
+from .cards import Card, card
 from .faces import LOOKS, SIZE, Face
 from .link import LinkError, open_link
 from .moves import Move, from_recording
@@ -99,7 +100,7 @@ class Engine:
         self.looked = -100.0
         self.wander = 0.0
         self.level, self.level_until = 0.0, 0.0
-        self.picture: tuple[Picture, float, float | None] | None = None      # (picture, since, until)
+        self.picture: tuple[Picture | Card, float, float | None] | None = None      # (picture, since, until)
         self.image = np.zeros((SIZE, SIZE, 3), np.uint8)
 
         self.samples: list[tuple[float, dict[str, float], str]] | None = None
@@ -334,6 +335,13 @@ class Engine:
         with self.lock:
             now = self.clock()
             self.picture = picture, now, None if seconds is None else now + max(0.0, float(seconds))
+
+    def show_card(self, seconds: float = 5.0, **words) -> None:
+        """Show an icon and a few words for a while (cards.card)."""
+        image = Card(card(**words))
+        with self.lock:
+            now = self.clock()
+            self.picture = image, now, now + max(0.0, float(seconds))
 
     def clear_picture(self) -> None:
         with self.lock:

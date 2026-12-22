@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ebstudio import faces, joints, link
+from ebstudio import cards, faces, joints, link
 from ebstudio.engine import FPS, Engine, Picture
 from ebstudio.faces import LOOKS, Face
 from ebstudio.link import LinkError, PythonLink
@@ -407,3 +407,34 @@ def test_a_move_that_only_has_a_face(bench):
     bench.engine.play(Move.from_dict({"title": "x", "keys": [{"t": 0, "face": "wink"}, {"t": 0.5, "face": "love"}]}))
     assert bench.run(0.3)["face"] == "wink"
     assert bench.run(0.6)["face"] == "neutral"
+
+
+def test_cards(bench):
+    engine = bench.engine
+    engine.show_card(2.0, text="14:30", title="terça", icon="clock")
+    state = bench.run(1.0)
+    assert state["picture"] and lit(engine.image).sum() > 1500
+    assert not bench.run(1.5)["picture"]
+    pictures = [cards.card(icon=name) for name in cards.ICONS]
+    assert all(lit(p).sum() > 1000 for p in pictures)
+    assert (cards.card(icon="bell", color="#ff0000").reshape(-1, 3).max(axis=0) == [255, 0, 0]).all()
+    # Whatever the words, they stay on the round display.
+    far = np.hypot(*np.meshgrid(np.arange(240) - 119.5, np.arange(240) - 119.5)) > 116
+    for text, title in (("12", ""), ("Uma reunião muito, muito comprida que não cabe de jeito nenhum aqui, nem em letras pequenas", "e o título também não cabe"),
+                        ("Pneumoultramicroscopicossilicovulcanoconiótico", ""), ("", "só o título"), ("a b c d e f g", "")):
+        for icon in ("", "bell"):
+            image = cards.card(text=text, title=title, icon=icon)
+            assert lit(image).any() and not lit(image)[far].any(), text
+    for bad in ({"icon": "unicorn"}, {"text": "x", "color": "red"}, {"text": "x", "color": "#12345g"}):
+        with pytest.raises(ValueError):
+            engine.show_card(**bad)
+
+
+def test_cards_without_a_font_with_accents(monkeypatch):
+    monkeypatch.setattr(cards, "font_file", lambda: None)
+    cards.font.cache_clear()
+    try:
+        assert cards.writable("Reunião às 3") == "Reuniao as 3"
+        assert lit(cards.card(text="Reunião", title="às 3", icon="calendar")).sum() > 1500
+    finally:
+        cards.font.cache_clear()

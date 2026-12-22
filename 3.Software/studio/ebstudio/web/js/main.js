@@ -335,6 +335,7 @@ function showEditor() {
 const APPS = {
   mimic: { option: 'camera', label: (v) => (v === 'demo' ? t('camera_demo') : t('camera_n', { n: Number(v) + 1 })) },
   voice: { option: 'brain', label: (v) => t(`brain_${v}`), more: () => ({ language: language() }) },
+  events: { option: 'sources', label: (v) => t(`source_${v}`), more: () => ({ language: language() }) },
 };
 
 /** What a mode does, and what the choice made for it means. */
@@ -346,7 +347,7 @@ function help(name, choice) {
 
 function buildApps() {
   $('tab-modes').hidden = !info.apps.length;
-  $('apps').replaceChildren(...info.apps.map(({ name, missing, options }) => {
+  $('apps').replaceChildren(...info.apps.map(({ name, missing, options, several }) => {
     const { option, label, more = () => ({}) } = APPS[name] ?? {};
     const row = document.createElement('div');
     row.className = 'app';
@@ -356,7 +357,28 @@ function buildApps() {
     const input = row.querySelector('input');
     input.disabled = Boolean(missing);
     const select = document.createElement('select');
-    if (option && !missing) {
+    const boxes = [];
+    if (several.includes(option) && !missing) {
+      const kept = localStorage.getItem(`${name}.${option}`)?.split(',') ?? options[option];
+      const group = document.createElement('div');
+      group.className = 'several';
+      for (const value of options[option]) {
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = value;
+        box.checked = kept.includes(value);
+        box.addEventListener('change', () => {
+          localStorage.setItem(`${name}.${option}`, boxes.filter((b) => b.checked).map((b) => b.value).join(','));
+          input.disabled = !boxes.some((b) => b.checked);
+        });
+        const line = document.createElement('label');
+        line.className = 'check';
+        line.append(box, label(value));
+        boxes.push(box);
+        group.append(line);
+      }
+      row.append(group);
+    } else if (option && !missing) {
       select.replaceChildren(...options[option].map((v) => new Option(label(v), v)));
       select.value = localStorage.getItem(`${name}.${option}`) ?? options[option][0];
       select.setAttribute('aria-label', t(`app_${name}`));
@@ -368,7 +390,8 @@ function buildApps() {
       row.append(select);
     }
     input.addEventListener('change', () => {
-      const chosen = option && input.checked ? { [option]: select.value, ...more() } : {};
+      const value = boxes.length ? boxes.filter((b) => b.checked).map((b) => b.value).join(',') : select.value;
+      const chosen = option && input.checked ? { [option]: value, ...more() } : {};
       attempt(api.ask('app', { name, on: input.checked, ...chosen }));
     });
     row.querySelector('.note').textContent = missing ? t('needs', { command: missing }) : help(name, select.value);
@@ -383,7 +406,7 @@ function showApps() {
     if (!changed(`app ${name}`, `${on}|${note}`)) continue;
     row.querySelector('input').checked = on;
     const select = row.querySelector('select');
-    if (select) select.disabled = on;
+    for (const e of row.querySelectorAll('select, .several input')) e.disabled = on;
     const { missing } = info.apps.find((a) => a.name === name);
     if (!missing) row.querySelector('.note').textContent = note ? t(note) : help(name, select?.value);
     row.classList.toggle('bad', !on && Boolean(note));
