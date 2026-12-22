@@ -77,7 +77,7 @@ def test_the_page_and_all_it_loads(tmp_path):
 
 def test_the_pages_words():
     """Every word the page asks for is there."""
-    words = (WEB / "js/i18n.js").read_text(encoding="utf-8")
+    words = re.sub(r": '(?:[^'\\\\]|\\\\.)*'", ": ''", (WEB / "js/i18n.js").read_text(encoding="utf-8"))
     english = words[words.index("  en: {"):words.index("  pt: {")]
     portuguese = words[words.index("  pt: {"):words.index("let words")]
     keys = [set(re.findall(r"(?:^|[\s{])'?([\w-]+)'?: ['{]", part)) - {"en", "pt"} for part in (english, portuguese)]

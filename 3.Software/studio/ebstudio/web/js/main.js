@@ -330,6 +330,54 @@ function showEditor() {
   $('status').textContent = selected ? t('editing', { t: seconds }) : '';
 }
 
+// ------------------------------------------------------------------ modes
+
+const APPS = {
+  mimic: { option: 'camera', label: (v) => (v === 'demo' ? t('camera_demo') : t('camera_n', { n: Number(v) + 1 })) },
+};
+
+function buildApps() {
+  $('modes').hidden = !info.apps.length;
+  $('apps').replaceChildren(...info.apps.map(({ name, missing, options }) => {
+    const { option, label } = APPS[name] ?? {};
+    const row = document.createElement('div');
+    row.className = 'app';
+    row.dataset.app = name;
+    row.innerHTML = '<label class="switch"><input type="checkbox" role="switch"><i></i><span></span></label><p class="note"></p>';
+    row.querySelector('span').textContent = t(`app_${name}`);
+    const input = row.querySelector('input');
+    input.disabled = Boolean(missing);
+    const select = document.createElement('select');
+    if (option && !missing) {
+      select.replaceChildren(...options[option].map((v) => new Option(label(v), v)));
+      select.value = localStorage.getItem(`${name}.${option}`) ?? options[option][0];
+      select.setAttribute('aria-label', t(`app_${name}`));
+      select.addEventListener('change', () => localStorage.setItem(`${name}.${option}`, select.value));
+      row.append(select);
+    }
+    input.addEventListener('change', () => {
+      attempt(api.ask('app', { name, on: input.checked, ...(option && input.checked ? { [option]: select.value } : {}) }));
+    });
+    row.querySelector('.note').textContent = missing ? t('needs', { command: missing }) : t(`${name}_help`);
+    return row;
+  }));
+}
+
+function showApps() {
+  for (const row of $('apps').children) {
+    const name = row.dataset.app;
+    const { on = false, note = '' } = state.apps[name] ?? {};
+    if (!changed(`app ${name}`, `${on}|${note}`)) continue;
+    row.querySelector('input').checked = on;
+    const select = row.querySelector('select');
+    if (select) select.disabled = on;
+    const { missing } = info.apps.find((a) => a.name === name);
+    if (!missing) row.querySelector('.note').textContent = note ? t(note) : t(`${name}_help`);
+    row.classList.toggle('bad', !on && Boolean(note));
+  }
+  if (!state.apps.mimic?.on) $('camera').hidden = true;
+}
+
 // ------------------------------------------------------------- everything
 
 const shown = {};
@@ -362,6 +410,7 @@ function showState() {
     $('play').querySelector('path').setAttribute('d', move ? 'M3 3h10v10H3z' : 'M4 2.5v11l9-5.5z');
   }
   // Another page, or another program, may be playing something else.
+  showApps();
   if (move && move.name === (draft.name || draft.json().name)) timeline.playhead(move.t);
   if (changed('recording', recording == null ? null : Math.floor(recording * 10))) {
     $('record').classList.toggle('on', recording != null);
@@ -382,6 +431,7 @@ function build() {
   buildJoints();
   buildFaces();
   buildMoves();
+  buildApps();
   $('lanes').replaceChildren(...Object.keys(info.joints).map((joint) => {
     const what = JOINTS.flatMap(([, list]) => list).find(([name]) => name === joint)[1];
     const label = document.createElement('span');
@@ -434,6 +484,13 @@ api.addEventListener('online', ({ detail }) => {
 });
 let displays = 0;
 api.addEventListener('display', async ({ detail }) => {
+  if (new Uint8Array(await detail.slice(0, 1).arrayBuffer())[0] === 0xff) {     // a JPEG: a camera's
+    const camera = $('camera');
+    URL.revokeObjectURL(camera.src);
+    camera.src = URL.createObjectURL(detail);
+    camera.hidden = !state?.apps.mimic?.on;
+    return;
+  }
   const mine = ++displays;
   const image = await createImageBitmap(detail);
   if (mine === displays) {                    // a newer one may be ready before it

@@ -175,6 +175,14 @@ main {
 .slide input:disabled::-webkit-slider-thumb { background: var(--ink-3); box-shadow: 0 0 0 1px var(--ink-3); }
 .slide input:disabled::-moz-range-thumb { background: var(--ink-3); box-shadow: 0 0 0 1px var(--ink-3); }
 
+#modes { border-top: 1px solid var(--line); padding-top: 12px; }
+.app { display: grid; gap: 7px; margin-top: 10px; }
+.app .switch { width: max-content; }
+.app .note { font-size: 12px; }
+.app.bad .note { color: var(--rec); }
+.app select { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+.camera { position: absolute; left: 14px; bottom: 14px; width: min(220px, 34%); border-radius: 8px; border: 1px solid var(--line); background: #000; }
+
 /* ------------------------------------------------------------- editor */
 
 .tools { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
