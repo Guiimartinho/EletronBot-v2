@@ -18,7 +18,7 @@
 | Board pins and clocks | Same as the original CubeMX project | Checked against `ElectronBot-fw.ioc` |
 | Builds for `electronbot_f405` | Yes | Zephyr 4.5.1, SDK 1.0.1: about 175 KB of flash (68% of the 256 KB that an update may have), 120 KB of RAM (94%) and 7 KB of the core-coupled RAM (11%). The bootloader: 27 KB of its 64 KB |
 | Boots on an emulated STM32F405 | Yes | Renode (`tests/renode`): LCD lines, shell, empty I2C bus, no card and a card. On it, with a card that is read and written, no thread uses more than 52% of its stack |
-| Line coverage of the firmware sources | 96% (97% of functions) | Twister + lcov in the CI |
+| Line coverage of the firmware sources | 96% (and 96% of functions) | Twister + lcov in the CI |
 | Flashed on the real head | **Not yet** | Needs the hardware: see `6.Tests/bring-up` |
 
 **Not covered by emulation:**

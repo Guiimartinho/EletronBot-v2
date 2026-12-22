@@ -17,7 +17,7 @@
 | A new firmware for the robot | `ctest` and the Python tests, against the emulated robot, with files from the bootloader's own tool; the protocol code against our firmware on a virtual USB bus (the CI) | The robot ends with the new one, or with the one it had and an error that says why: a damaged file, one for another board, a robot with no bootloader, a flash that fails, a new firmware that does not work, a robot that does not come back |
 | `python/ebclip.py`: images, animations and videos to clips | Its tests; the firmware's own reader (the CI) | What comes out is what went in, in the display's colours |
 | libusb finds no robot and says so | Windows 10 (`electronbot-cli check`), the CI container (no USB) | `EB_ERR_NOT_FOUND` with an explanation |
-| Coverage of `src/` by the C tests | The CI | 97% of lines, all of the functions |
+| Coverage of `src/` by the C tests | The CI | 98% of lines, all of the functions |
 
 ## Not verified yet
 
