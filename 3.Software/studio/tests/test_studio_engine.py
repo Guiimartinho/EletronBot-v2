@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from ebstudio import cards, faces, joints, link
+from ebstudio import cards, faces, joints, link, sdk
 from ebstudio.engine import FPS, Engine, Picture
 from ebstudio.faces import LOOKS, Face
 from ebstudio.link import LinkError, PythonLink
@@ -509,7 +509,7 @@ def test_with_the_sdk():
             engine.tick(now[0])
             now[0] += 1 / FPS
         assert engine.state()["senses"]["event"] == "picked_up" and engine.state()["senses"]["held"]
-        assert set(REFLEXES) == set(link._binding().EVENTS[1:])
+        assert set(REFLEXES) == set(sdk.module("electronbot").EVENTS[1:])
         robot.bot.health = lambda: None         # the original firmware
         engine.tick(now[0])
         assert engine.state()["trouble"] == {}

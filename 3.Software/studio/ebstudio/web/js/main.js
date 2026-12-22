@@ -65,7 +65,7 @@ function toast(text, undo = null) {
   toastTimer = setTimeout(() => { box.hidden = true; }, undo ? 9000 : 4000);
 }
 
-const attempt = (promise) => promise.catch((error) => toast(error.message === 'offline' ? t('offline') : error.message));
+const attempt = (promise) => promise.catch(({ message, note }) => toast(note || message === 'offline' ? t(note || message) : message));
 const clamp = (joint, angle) => Math.min(info.joints[joint].max, Math.max(info.joints[joint].min, angle));
 
 // ----------------------------------------------------------------- joints
@@ -463,6 +463,99 @@ function showApps() {
   if (!state.apps.mimic?.on) $('camera').hidden = true;
 }
 
+// ------------------------------------------------------------- on its own
+
+const EVENTS = ['wave', 'near', 'away', 'up', 'down', 'left', 'right', 'clockwise', 'counterclockwise', 'picked_up', 'shaken',
+  'put_down'];
+let card = null;            // the one in the robot's head, and the clips on it
+let nextLook = null;
+let giving = false;         // this page gives it a clip: a large file takes a while to get to the Studio
+
+function amount(kb) {
+  const [n, unit] = kb < 1000 ? [kb, 'KB'] : kb < 1000 * 1024 ? [kb / 1024, 'MB'] : [kb / 1024 ** 2, 'GB'];
+  return `${n.toLocaleString(language(), { maximumFractionDigits: n < 10 ? 1 : 0 })} ${unit}`;
+}
+
+const when = (event) => (event ? eventName(event) : t('now_and_then'));
+
+function buildWhen() {
+  const chosen = $('clip-when').value;
+  $('clip-when').replaceChildren(...['', ...EVENTS].map((event) => new Option(when(event), event)));
+  $('clip-when').value = chosen;
+}
+
+/** Ask the robot for its card, if somebody is looking; without one, again a little later. */
+async function loadClips() {
+  clearTimeout(nextLook);
+  if ($('page-alone').hidden || !state) return;
+  card = await api.http('GET', 'clips');
+  if (card.note === 'no_card') nextLook = setTimeout(() => attempt(loadClips()), 4000);
+  showClips();
+}
+
+function clipRow({ name, size, event }) {
+  const row = document.createElement('li');
+  row.innerHTML = '<b></b><button type="button" class="quiet"></button><span></span>';
+  row.querySelector('b').textContent = when(event);
+  row.querySelector('span').textContent = `${name}, ${amount(size / 1024)}`;
+  const button = row.querySelector('button');
+  button.textContent = t('remove');
+  button.setAttribute('aria-label', t('remove_clip', { name }));
+  // There is no way back from this one: it asks once.
+  button.addEventListener('click', () => {
+    if (button.dataset.sure) {
+      attempt(api.http('DELETE', `clips/${encodeURIComponent(name)}`));
+      return;
+    }
+    button.dataset.sure = 'yes';
+    button.textContent = t('sure');
+    setTimeout(() => {
+      delete button.dataset.sure;
+      button.textContent = t('remove');
+    }, 4000);
+  });
+  return row;
+}
+
+function showClips() {
+  const { card: there, clips, note } = card;
+  const lines = there ? [t('card_size', { size: amount(there.size), free: amount(there.free) })] : [t(note)];
+  if (there && state.robot.emulated) lines.push(t('emulated_card'));
+  if (there && !clips.length) lines.push(t('no_clips'));
+  const text = `${lines.join('. ')}.`;
+  if ($('card').textContent !== text) $('card').textContent = text;
+  $('card').classList.toggle('bad', !there);
+  const place = ({ event }) => EVENTS.indexOf(event);
+  clips.sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  $('clips').replaceChildren(...clips.map(clipRow));
+  showGoing();
+}
+
+/** How a clip that goes to the card is doing, whoever sends it. */
+function showGoing() {
+  const going = giving || state.clip != null;
+  const percent = Math.round(state.clip * 100);
+  $('clip-going').hidden = !going;
+  $('clip-new').hidden = going || !card?.card;
+  $('clip-doing').textContent = percent ? t('sending', { n: percent }) : t('preparing');
+  const bar = $('clip-going').querySelector('progress');
+  if (percent) bar.value = percent;
+  else bar.removeAttribute('value');
+}
+
+async function keep(file, title) {
+  const about = new URLSearchParams({ event: $('clip-when').value, title });
+  giving = true;
+  showGoing();
+  try {
+    const { name } = await api.http('POST', `clips?${about}`, file);
+    toast(t('kept', { name }));
+  } finally {
+    giving = false;
+    showGoing();
+  }
+}
+
 // ------------------------------------------------------------- everything
 
 const shown = {};
@@ -497,6 +590,8 @@ function showState() {
   }
   showSenses();
   showApps();
+  if (changed('card', `${state.robot.connected}|${state.robot.where}`)) attempt(loadClips());
+  if (changed('clip', state.clip == null ? null : Math.round(state.clip * 100))) showGoing();
   // Another page, or another program, may be playing something else.
   if (move && move.name === (draft.name || draft.json().name)) timeline.playhead(move.t);
   if (changed('recording', recording == null ? null : Math.floor(recording * 10))) {
@@ -533,6 +628,8 @@ function build() {
   buildMoves();
   buildSenses();
   buildApps();
+  buildWhen();
+  if (card) showClips();
   $('lanes').replaceChildren(...Object.keys(info.joints).map((joint) => {
     const what = JOINTS.flatMap(([, list]) => list).find(([name]) => name === joint)[1];
     const label = document.createElement('span');
@@ -576,6 +673,7 @@ api.addEventListener('moves', ({ detail }) => {
   info.moves = detail.moves;
   buildMoves();
 });
+api.addEventListener('clips', () => attempt(loadClips()));
 api.addEventListener('failed', ({ detail }) => toast(detail));
 api.addEventListener('online', ({ detail }) => {
   if (detail) return;
@@ -613,15 +711,16 @@ for (const tab of document.querySelectorAll('[role=tab]')) {
   tab.addEventListener('click', () => {
     openTab(tab.id.slice(4));
     localStorage.setItem('tab', tab.id.slice(4));
+    attempt(loadClips());
   });
   tab.addEventListener('keydown', ({ key }) => {
-    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
-    const other = tab.nextElementSibling ?? tab.previousElementSibling;
+    const other = { ArrowLeft: tab.previousElementSibling, ArrowRight: tab.nextElementSibling }[key];
+    if (!other) return;
     other.click();
     other.focus();
   });
 }
-openTab(localStorage.getItem('tab') === 'modes' ? 'modes' : 'joints');
+openTab(document.getElementById(`tab-${localStorage.getItem('tab')}`) ? localStorage.getItem('tab') : 'joints');
 
 for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => view.view(button.dataset.view));
 $('xray').addEventListener('click', ({ currentTarget }) => {
@@ -670,6 +769,11 @@ $('picture').addEventListener('change', ({ target }) => {
   if (target.files[0]) showPicture(target.files[0]);
   target.value = '';
 });
+$('clip-file').addEventListener('change', ({ target }) => {
+  if (target.files[0]) attempt(keep(target.files[0], target.files[0].name));
+  target.value = '';
+});
+$('clip-now').addEventListener('click', () => attempt(keep(undefined, state.picture ? '' : faceName(state.face))));
 $('picture-off').addEventListener('click', () => attempt(api.ask('clear')));
 $('language').addEventListener('change', ({ target }) => {
   localStorage.setItem('language', target.value);

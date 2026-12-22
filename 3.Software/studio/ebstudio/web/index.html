@@ -69,6 +69,7 @@
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tab-joints" aria-controls="page-joints" data-i18n="joints"></button>
       <button type="button" role="tab" id="tab-modes" aria-controls="page-modes"><span data-i18n="modes"></span><i id="running" hidden></i></button>
+      <button type="button" role="tab" id="tab-alone" aria-controls="page-alone" data-i18n="alone"></button>
     </div>
     <div id="page-joints" role="tabpanel" aria-labelledby="tab-joints">
       <div id="joints"></div>
@@ -88,6 +89,21 @@
         </div>
       </div>
       <div id="apps"></div>
+    </div>
+    <div id="page-alone" role="tabpanel" aria-labelledby="tab-alone" hidden>
+      <p class="note" data-i18n="alone_help"></p>
+      <p class="note" id="card" role="status"></p>
+      <ul id="clips" class="clips"></ul>
+      <div id="clip-new" class="new" hidden>
+        <label class="field"><span data-i18n="when"></span><select id="clip-when"></select></label>
+        <label class="button"><span data-i18n="clip_file"></span>
+          <input type="file" id="clip-file" accept="image/*,video/*,.ebc" hidden></label>
+        <button type="button" id="clip-now" data-i18n="clip_now"></button>
+      </div>
+      <div id="clip-going" class="new" hidden>
+        <p class="note" id="clip-doing"></p>
+        <progress max="100" aria-labelledby="clip-doing"></progress>
+      </div>
     </div>
   </section>
 

@@ -52,6 +52,11 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
 - The other **modes** turn on programs that make the robot do more, each in its own folder:
   [*Imitate you*](../mimic/), the [*Voice assistant*](../voice-assistant/), [*React to the computer*](../pc-events/) and
   [*Home Assistant*](../home-assistant/). They use the API below, like any other program.
+- **What it shows on its own**, with no computer: the tab of that name puts your pictures, GIFs and
+  videos on the microSD card in its head, for now and then or as its answer to something it
+  notices. *What it shows now* keeps an expression, or the picture on the display. It needs
+  [firmware 3.1](../../2.Firmware/electronbot-zephyr/README.md#on-its-own), and videos need
+  `pip install opencv-python`; what it takes of a video is its first 50 seconds, without the sound.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
 
@@ -115,8 +120,15 @@ curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
   hands, and its `accel`eration (forwards, to its left, up, in g). `GET /api/face.png` is
   what is on the display; `GET /api/info`, the joints, the expressions and the moves there are.
 - `GET`, `PUT` and `DELETE /api/moves/NAME` read, save and delete a move.
+- `GET /api/clips` says what is on the card in the robot's head: `{"card": {"size", "free"}, "clips": [{"name",
+  "size", "event"}], "note"}`, the card in KB and each clip in bytes. With no card, `card` is `null` and `note` says why:
+  `no_card`, `old_firmware` or `no_robot`. `POST /api/clips?event=wave&title=party.gif`, with a picture, an animation, a video or a
+  [clip](../electronbot-sdk/README.md#clips) as the body, puts one there; with no body, what the display shows. Without
+  `event`, it is for now and then. It answers with the clip's `name`, for `DELETE /api/clips/NAME`; meanwhile, `clip` in the state
+  goes from 0 to 1.
 - The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
-  the same commands: `{"do": "joints", "body": 30}`; with an `"id"`, it answers.
+  the same commands: `{"do": "joints", "body": 30}`; with an `"id"`, it answers. It also says when the `moves`
+  or the `clips` change.
 - What is wrong comes back as `{"error": "..."}`.
 - From Python, `ebstudio/client.py` does all this with nothing else to install:
 
@@ -152,7 +164,9 @@ where it was.
 | `ebstudio/faces.py` | Draws the eyes: 18 expressions, from numbers, after the original ones by [oooooohmygosh](https://space.bilibili.com/38053181) |
 | `ebstudio/cards.py` | Icons and words for the round display |
 | `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
+| `ebstudio/clips.py` | Clips for the robot's card: from a file, or from an expression |
 | `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |
+| `ebstudio/sdk.py` | Finds the host SDK's Python |
 | `ebstudio/server.py` | The page and the API |
 | `ebstudio/door.py` | Lets other devices in |
 | `ebstudio/client.py` | The API for Python programs |

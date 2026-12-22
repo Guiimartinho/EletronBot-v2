@@ -18,7 +18,7 @@ import json
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 URL = "http://127.0.0.1:8023"
 
@@ -72,6 +72,17 @@ class Client:
     def picture(self, data: bytes, seconds: float | None = None) -> None:
         """Show an image file's bytes on the robot's display."""
         self.request("POST", "/api/picture" + ("" if seconds is None else f"?seconds={seconds}"), data)
+
+    def clips(self) -> dict:
+        """The card in the robot's head, and the clips on it."""
+        return json.loads(self.request("GET", "/api/clips"))
+
+    def keep(self, data: bytes = b"", event: str = "", title: str = "") -> str:
+        """Put a clip on the robot's card, from the bytes of a picture, an animation, a video or
+        a clip or, with none, from what its display shows; the name it gets. The robot shows it
+        when it notices `event` or, with none, now and then. A long video needs a long
+        `timeout` in Client()."""
+        return json.loads(self.request("POST", "/api/clips?" + urlencode({"event": event, "title": title}), data))["name"]
 
     def preview(self, jpeg: bytes) -> None:
         """Show what a camera sees in a corner of the page, only on the Studio's own computer."""

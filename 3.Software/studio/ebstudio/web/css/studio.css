@@ -198,6 +198,18 @@ main {
 .field input { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; min-height: 28px; min-width: 0; }
 .field input:disabled { opacity: .6; }
 .app select { min-height: 28px; padding: 2px 8px; font-size: 13px; }
+.clips { list-style: none; padding: 0; display: grid; gap: 9px; }
+.clips li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+.clips b { font-weight: 600; font-size: 13px; }
+.clips span { grid-column: 1; color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clips button { grid-row: 1 / 3; grid-column: 2; padding: 2px 8px; min-height: 28px; font-size: 13px; }
+.clips button[data-sure] { color: var(--rec); border-color: currentColor; }
+.new { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 13px; }
+.new .button { justify-content: center; }
+.new .field { grid-template-columns: auto 1fr; }
+.new select { min-height: 32px; min-width: 0; }
+.note.bad { color: var(--rec); }
+progress { width: 100%; accent-color: var(--accent); }
 .camera { position: absolute; left: 14px; bottom: 14px; width: min(220px, 34%); border-radius: 8px; border: 1px solid var(--line); background: #000; }
 
 /* ------------------------------------------------------------- editor */
