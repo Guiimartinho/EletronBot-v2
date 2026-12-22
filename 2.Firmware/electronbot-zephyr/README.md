@@ -145,6 +145,7 @@ The bootloader itself goes in with a programmer, [once](#build).
 | `src/solo.h/.c` | Has that face, or a clip, on the display while no program sends frames |
 | `src/clip.h/.c` | Reads a clip, in pieces of any size |
 | `src/card.h/.c` | The microSD card: reads its clips, adds and removes them |
+| `src/card_driver.c` | What ST's driver of the card lacks when the robot is busy, or when the card is taken out |
 | `src/messages.h/.c` | Answers a program's messages, in a thread of its own: a card may take its time |
 | `src/update.h/.c` | [A new firmware](#a-new-firmware-over-usb): writes it to the flash, checks it, and ends its trial |
 | `src/watchdog.h/.c` | The chip's independent watchdog |
@@ -225,7 +226,7 @@ The CI does the same in a container, and its report has the two files: see [`6.T
 | Its own face | [`tests/life`](tests/life), on `native_sim`. The drawing against the Studio's own, and hours of what the robot does with nobody there: 12 cases. The expressions are saved as an image. | The same command |
 | Emulated card | [`tests/card`](tests/card), on `native_sim`. A card that a computer wrote ([`make_card.py`](tests/card/make_card.py)), with clips made by the converter. 26 cases: every pixel of them on the emulated display, damaged files, a slow card, one that is pulled out, one that is full; and clips that come from the PC, are replaced, and are removed. | The same command |
 | Emulated flash | [`tests/update`](tests/update), on `native_sim`. Firmware files from MCUboot's own tool ([`make_firmware.py`](tests/update/make_firmware.py)), and a flash whose sectors can fail. 15 cases: pieces of any size and out of order, one bit wrong anywhere, half a file, one for another board, the largest, sizes that lie, the trial and its end. | The same command |
-| Emulated MCU | [`tests/renode`](tests/renode): the bootloader and the firmware for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus, shows its face and answers on the shell; and the watchdog restarts it when it is stuck. With the same card in its SDIO, it shows a clip, writes a file and reads it back. The real bootloader swaps two firmwares, goes on with it after the power went away, and undoes one that hangs. | `renode-test --variable HEX:<merged.hex> tests/renode/head.robot`; `card.robot` with `--variable CARD:<card.img>` too, and `update.robot` with `--variable UPDATES:<folder>` |
+| Emulated MCU | [`tests/renode`](tests/renode): the bootloader and the firmware for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus, shows its face and answers on the shell; and the watchdog restarts it when it is stuck. With the same card in its SDIO, it shows a clip, writes a file and reads it back, also when the data comes at the worst moment, and goes on when the card is taken out while it writes. The real bootloader swaps two firmwares, goes on with it after the power went away, and undoes one that hangs. | `renode-test --variable HEX:<merged.hex> tests/renode/head.robot`; `card.robot` with `--variable CARD:<card.img>` too, and `update.robot` with `--variable UPDATES:<folder>` |
 
 The CI runs all of them, with coverage of the firmware sources.
 

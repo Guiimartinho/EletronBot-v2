@@ -13,6 +13,10 @@ namespace Antmicro.Renode.Peripherals.SD
         {
         }
 
+        // For a test: the card goes away right after it was told that there is nothing more to
+        // write, while it is still at it.
+        public bool TakenOutWhileItWrites { get; set; }
+
         void IDoubleWordPeripheral.WriteDoubleWord(long offset, uint value)
         {
             if(offset == Fifo)
@@ -27,6 +31,12 @@ namespace Antmicro.Renode.Peripherals.SD
             case Command:
                 // One that expects no answer is sent, whether there is a card or not.
                 sentToNobody = RegisteredPeripheral == null && (value & WaitForResponse) == 0;
+                if(TakenOutWhileItWrites && (value & 0x3F) == StopTransmission
+                   && (ReadDoubleWord(DataControl) & FromCard) == 0)
+                {
+                    TakenOutWhileItWrites = false;
+                    Unregister(RegisteredPeripheral);
+                }
                 break;
             case DataControl:
                 if((value & (DataEnable | FromCard)) == DataEnable)
@@ -104,6 +114,7 @@ namespace Antmicro.Renode.Peripherals.SD
         private uint left;              // bytes that the card waits for
         private bool written;           // it got them all
 
+        private const uint StopTransmission = 12;
         private const long Command = 0x0C;
         private const long DataLength = 0x28;
         private const long DataControl = 0x2C;

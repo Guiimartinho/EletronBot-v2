@@ -45,6 +45,32 @@ Leaves A File That Is Not A Clip
     Write Line To Uart    eb face
     Wait For Line On Uart    neutral: \\d+ pictures    treatAsRegex=true
 
+Reads What Comes Before The Driver Looks
+    [Documentation]    This card sends its data in no time, and the emulator tells the firmware so
+    ...    at its next step. With steps this small that is right after the command, before the
+    ...    driver has seen the answer to it: what a busy robot does to a real card.
+    Requires    mounted
+    Execute Command    emulation SetGlobalQuantum "0.000001"
+    Write Line To Uart    eb card test
+    Wait For Line On Uart    ok: 64 KB written at \\d+ KB/s, and read back at \\d+ KB/s    timeout=1    treatAsRegex=true
+
+Goes On When It Is Taken Out
+    [Documentation]    While it still writes what it got, and the driver waits until it is ready.
+    Requires    mounted
+    # One that is taken out while it is read has 3 s to go on with its data (at 24 MHz).
+    ${wait}=    Execute Command    sysbus ReadDoubleWord 0x40012C24
+    Should Be Equal As Integers    ${wait.strip()}    72000000
+    Execute Command    sysbus.sdmmc TakenOutWhileItWrites true
+    Write Line To Uart    eb card test
+    Wait For Line On Uart    the card does not take it (-5)
+    Write Line To Uart    eb card
+    Wait For Line On Uart    no card, or not one with a FAT file system
+    Execute Command    machine SdCardFromFile @${CARD} sysbus.sdmmc 8388608 False "another"
+    Write Line To Uart    eb card test
+    Wait For Line On Uart    ok: 64 KB written
+    Write Line To Uart    eb card
+    Wait For Line On Uart    wave: 1
+
 Writes To It And Reads It Back
     Requires    mounted
     Write Line To Uart    eb card test
