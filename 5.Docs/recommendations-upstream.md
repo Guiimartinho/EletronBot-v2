@@ -18,11 +18,14 @@ where the behavior lives.
    but line-coding is ignored and traffic is raw bulk on `EP1_OUT 0x01 / EP1_IN 0x81`.
    Worth stating clearly so integrators don't try to open it as a COM port.
 
-3. **Joint indexing is scrambled and undocumented in the core SDK.** Raw
-   `SetJointAngles(j1..j6)` order is `j1=head, j2=left-arm-open, j3=right-arm-lift,
-   j4=right-arm-open, j5=left-arm-lift, j6=body-yaw` (recovered from the AHK wrapper
-   comments). Limits: head +/-15, body +/-90, arm-open +/-30, arm-lift +/-180 (deg).
-   Please document the canonical mapping + limits next to the public API.
+3. **Joint indexing and limits are undocumented in the core SDK.** The firmware's joint
+   table (`Bsp/robot.h`) gives the raw `SetJointAngles(j1..j6)` order and ranges, in
+   degrees: `j1` head pitch (-15 to 15), `j2` left arm roll (0 to 30), `j3` left arm
+   pitch (-20 to 180), `j4` right arm roll (0 to 30), `j5` right arm pitch (-20 to 180),
+   `j6` body yaw (-90 to 90). The firmware silently ignores a set-point out of its
+   joint's range. The AHK wrapper's comments disagree: they swap `j3` and `j5`, and give
+   +/-30 and +/-180 for the arms. Please document the canonical mapping + limits next to
+   the public API.
 
 4. **`GetJointAngles` needs two reads to return fresh data.** The AHK wrapper does
    `Get -> Sleep 10 ms -> Get`. Either document this handshake or fix it so a single

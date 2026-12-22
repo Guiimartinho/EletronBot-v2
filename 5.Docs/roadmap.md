@@ -10,7 +10,7 @@
 |---|---|---|
 | **C1** | "You can move the servo without sending an image" | **False.** The only send path is `Sync()`, which **always uploads the entire frame (172,800 B)** (`SyncTask`: 4×(84×512 + 224-byte tail)). The 6 joints travel in the **32 bytes of the tail**. ⇒ control loop rate = full-frame upload rate; the display is always being fed. |
 | **C2** | Reading angles is straightforward | `GetJointAngles` only reflects the **last `Sync`**, and the wrapper reads **2×** with a `Sleep 10` in between. "Physical-priority" mode costs one cycle + handshake. |
-| **C3** | Generic limits | **Confirmed:** raw `SetJointAngles(j1..j6)` → **j1=head (±15°)**, j2=left-arm-open, j3=right-arm-raise, j4=right-arm-open, j5=left-arm-raise, **j6=waist/rotation (±90°)**. The webcam rotates **j6**. |
+| **C3** | Generic limits | Raw `SetJointAngles(j1..j6)`, from the original firmware's joint table (`legacy/2.Firmware/ElectronBot-fw/Bsp/robot.h`): **j1 = head pitch (-15 to 15°)**, j2 = left arm roll (0 to 30°), j3 = left arm pitch (-20 to 180°), j4 = right arm roll (0 to 30°), j5 = right arm pitch (-20 to 180°), **j6 = body yaw (-90 to 90°)**. The firmware ignores a set-point out of its joint's range. The webcam rotates **j6**. *(Corrected: this row first followed the AHK wrapper's comments, which swap j3 and j5 and give ±30° and ±180° for the arms.)* |
 | **C4** | "Mirrored camera" | The bridge applies `flip(img, -1)` = **180° rotation** (camera mounted upside down). Detection and the control signal have to undo this. |
 | **C5** | — | `USB_ScanDevice(PID, VID)` has its **arguments swapped**; VID/PID = `0x1001/0x8023`. |
 
