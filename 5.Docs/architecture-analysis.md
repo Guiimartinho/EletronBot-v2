@@ -52,7 +52,7 @@ Topology = **USB tree + a single shared I2C bus**.
 
 ## 3.Software — Layered host (PC) stack
 
-- **USB driver (base):** `_Tools/BotDriver` installs **libusb-win32** → the robot enumerates as a **raw bulk device, not a COM port**. VID **0x1001** / PID **0x8023** (app); 0x0483/0x5740 (bootloader).
+- **USB driver (base):** `_Tools/BotDriver` installs **libusb-win32** → with it bound, the robot is a **raw bulk device, not a COM port** (the firmware describes a CDC serial port, which Windows otherwise binds its serial driver to). VID **0x1001** / PID **0x8023** (app); 0x0483/0x5740 (bootloader).
 - **Transport:** `USBInterface.dll` (C-ABI over libusb0). Endpoints **EP1_OUT 0x01** (host→device), **EP1_IN 0x81** (device→host).
 - **Core — `ElectronBotSDK-LowLevel`:** the `ElectronLowLevel` class that *is* the link. Protocol per `Sync()`:
   - `SetImageSrc` → 240×240, BGRA→RGB = **172,800 bytes** into a ping-pong TX.

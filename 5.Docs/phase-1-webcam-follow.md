@@ -2,7 +2,8 @@
 
 > 100% PC-side prototype (Python), driving the ElectronBot via the C-ABI DLL from the AHK package. No C++ compilation, no firmware changes.
 
-> **Built.** The app is in [`3.Software/webcam-follow`](../3.Software/webcam-follow/README.md); its README has the install and the options. It differs from this plan in three ways:
+> **Built.** The app is in [`3.Software/webcam-follow`](../3.Software/webcam-follow/README.md); its README has the install and the options. It differs from this plan in four ways:
+> - **It drives the robot through the host SDK** ([`3.Software/electronbot-sdk`](../3.Software/electronbot-sdk)), not the AHK DLLs, so it runs on Windows 10/11 and Linux, with no OpenCV or libusb-win32 DLLs.
 > - **The display is written before every `Sync()`.** The SDK keeps two frame buffers and swaps them at each sync, so an image set once, as in §8, shows in every other frame only, alternating with black.
 > - **No res10 SSD (Caffe) detector.** OpenCV 5 has no Caffe importer, and its main package has no Haar detector. The app uses YuNet, OpenCV's ONNX face detector, and gets Haar from the contrib package.
 > - **All of §12 is done:** a DNN detector, a tracker between detections, head pitch and reactive eyes. An emulator (`--sim`) runs the whole app with no hardware.

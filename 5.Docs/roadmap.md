@@ -4,6 +4,25 @@
 
 ---
 
+## 📍 Where each phase stands (December 2026)
+
+Everything that can be done without the robot is done; no board has been flashed yet, so everything below is verified by tests and emulation only.
+
+| Phase | Where | State |
+|---|---|---|
+| **-1 · Foundation** | This repository. The protocol is written down in [`eb_protocol.h`](../3.Software/electronbot-sdk/src/eb_protocol.h) (host side) and the [firmware README](../2.Firmware/electronbot-zephyr/README.md#what-the-host-expects) | Done |
+| **0 · Bring-up & setup** | [`6.Tests/bring-up`](../6.Tests/bring-up) | Guides and the link check done, for Windows 10/11 and Linux; the steps on the robot wait for the hardware |
+| **1 · Webcam-follow** | [`3.Software/webcam-follow`](../3.Software/webcam-follow) | Done, on Windows 10/11 and Linux, tested against an emulated robot |
+| **2 · Zephyr (head)** | [`2.Firmware/electronbot-zephyr`](../2.Firmware/electronbot-zephyr) | Done, tested on emulated hardware and on Renode |
+| **3 · Servos** | [`2.Firmware/servodrive-zephyr`](../2.Firmware/servodrive-zephyr), [`1.Hardware/servodrive-v2`](../1.Hardware/servodrive-v2) | A reference port for a larger MCU, tested in emulation; the STM32F042 board keeps the original firmware |
+
+Two decisions below have changed since:
+
+- **PC software:** instead of the AHK DLL (Windows only, on libusb-win32), a new host SDK ([`3.Software/electronbot-sdk`](../3.Software/electronbot-sdk), C on libusb-1.0 with a Python binding) drives the robot from Windows, Linux and macOS. It keeps the `AHK_*` calls.
+- **Driver binding:** our head firmware asks Windows for WinUSB itself (Microsoft OS 2.0 descriptors), so it needs no Zadig. The original firmware still does.
+
+---
+
 ## ⚠️ Factual corrections (derived from the code)
 
 | # | Previous assumption | Reality in the code |
@@ -71,7 +90,7 @@ Acceptance criteria per phase (DoD), risk register, latency metric, and defining
 
 | Risk | Sev. | When | Mitigation |
 |---|---|---|---|
-| Driver binding / Zadig | High | Phase 0 | Validate the connection before any new code |
+| Driver binding / Zadig | High | Phase 0 | Validate the connection before any new code; our firmware asks Windows for WinUSB itself |
 | Brownout with 6 servos on USB | Medium | Phase 0/1 | Limit simultaneous movement; measure current; only move j6 in Phase 1 |
 | Reimplementing custom USB on Zephyr byte-by-byte | High | Phase 2 | Spec first; test against `Sample.exe` at every step |
 | Cascade loop oscillation | Medium | Phase 1 | EMA + deadzone + rate-limit; velocity control |

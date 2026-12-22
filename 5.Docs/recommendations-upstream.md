@@ -16,7 +16,11 @@ where the behavior lives.
 
 2. **The device is a raw-bulk pipe, not a real CDC serial port.** It enumerates as CDC
    but line-coding is ignored and traffic is raw bulk on `EP1_OUT 0x01 / EP1_IN 0x81`.
-   Worth stating clearly so integrators don't try to open it as a COM port.
+   Worth stating clearly so integrators don't try to open it as a COM port. Better, a
+   vendor-specific interface with Microsoft OS 2.0 descriptors: Windows 8.1 and later then
+   install WinUSB by themselves, and Linux no longer gives the robot to `cdc_acm` and
+   ModemManager. The endpoints and the original DLL keep working. This fork's Zephyr
+   firmware does it (`2.Firmware/electronbot-zephyr/src/usb_link.c`).
 
 3. **Joint indexing and limits are undocumented in the core SDK.** The firmware's joint
    table (`Bsp/robot.h`) gives the raw `SetJointAngles(j1..j6)` order and ranges, in
@@ -58,7 +62,8 @@ where the behavior lives.
 10. **Driver INF binds the bootloader ID, not the running app ID.** The shipped
     `BotDriver` `.inf` covers `VID_0483&PID_5740` (ST bootloader) while the app uses
     `0x1001/0x8023`. New users typically need a manual Zadig step; shipping a matching
-    INF (or documenting the step) would smooth first-run setup.
+    INF (or documenting the step) would smooth first-run setup. With the descriptors in
+    item 2, WinUSB needs no INF at all.
 
 ## Hardware notes (for documentation)
 
