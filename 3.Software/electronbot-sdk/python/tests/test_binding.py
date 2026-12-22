@@ -7,9 +7,11 @@ compiler.
 """
 import ctypes
 import os
+import re
 import shutil
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -160,6 +162,87 @@ def test_what_the_robot_notices(bot):
 def test_the_events_have_the_same_names_in_c(library):
     lib = eb.load_library(library)
     assert [lib.eb_event_name(i).decode() or None for i in range(len(eb.EVENTS) + 1)] == [*eb.EVENTS, None]
+
+
+def test_the_robots_firmware_and_card(bot):
+    assert re.fullmatch(r"\d+\.\d+\.\d+", bot.firmware())
+    assert bot.card() == {"size": 256 * 1024, "free": 256 * 1024}
+    assert bot.clips() == []
+
+
+def clip_of(*seeds):
+    """A clip with a picture per seed, of a second each."""
+    np = pytest.importorskip("numpy")
+    import ebclip
+
+    pictures = [np.frombuffer(pattern(seed), np.uint8).reshape(eb.HEIGHT, eb.WIDTH, 3) for seed in seeds]
+    return ebclip.encode(pictures, len(pictures) * [1000])
+
+
+def test_clips_go_to_the_card(bot):
+    clip = clip_of(1, 2)
+    bot.send_clip("wave-2.ebc", clip)
+    bot.send_clip("My party (1).ebc", clip)
+    assert bot.clips() == [{"name": "wave-2.ebc", "size": len(clip), "event": "wave"},
+                           {"name": "My party (1).ebc", "size": len(clip), "event": None}]
+    assert bot.card()["free"] < bot.card()["size"]
+
+    # The same name: a new one in its place.
+    still = clip_of(1)
+    bot.send_clip("wave-2.ebc", bytearray(still))
+    assert {c["name"]: c["size"] for c in bot.clips()} == {"wave-2.ebc": len(still), "My party (1).ebc": len(clip)}
+
+    bot.remove_clip("wave-2.ebc")
+    bot.remove_clip("My party (1).ebc")
+    assert bot.clips() == [] and bot.card()["free"] == bot.card()["size"]
+
+
+def test_clips_while_frames_go_out(bot):
+    clip = clip_of(3)
+    done = threading.Event()
+
+    def frames():
+        while not done.is_set():
+            bot.sync()
+
+    sender = threading.Thread(target=frames)
+    sender.start()
+    try:
+        for n in range(5):
+            bot.send_clip(f"near-{n}.ebc", clip)
+        assert [c["event"] for c in bot.clips()] == 5 * ["near"]
+    finally:
+        done.set()
+        sender.join()
+    bot.wait()
+
+
+@pytest.mark.parametrize("name", ["", "wave", "wave.gif", "../wave.ebc", "a/b.ebc", ".ebc", "olá.ebc", "a\0.ebc",
+                                  "w" * 52 + ".ebc"])
+def test_names_the_card_does_not_take(bot, name):
+    with pytest.raises(eb.RobotError) as e:
+        bot.send_clip(name, clip_of(4))
+    assert e.value.code == eb.ERR_INVALID and str(e.value)
+    assert bot.clips() == []
+
+
+def test_what_is_wrong_with_a_clip(bot):
+    with pytest.raises(eb.RobotError) as e:
+        bot.send_clip("wave.ebc", b"GIF89a, and not a clip")
+    assert e.value.code == eb.ERR_INVALID and "clip" in str(e.value)
+    with pytest.raises(eb.RobotError) as e:
+        bot.remove_clip("wave.ebc")
+    assert e.value.code == eb.ERR_NO_CLIP and "wave.ebc" in str(e.value)
+    assert bot.clips() == [] and bot.sending is None
+
+
+def test_the_result_codes_are_those_of_the_header():
+    with open(os.path.join(eb.SDK_DIR, "include", "electronbot.h"), encoding="utf-8") as f:
+        text = f.read()
+    codes = dict(re.findall(r"^\tEB_((?:OK|ERR_\w+)) = (-?\d+),", text, re.M))
+    assert len(codes) == 16
+    assert codes == {name: str(getattr(eb, name)) for name in codes}
+    assert int(re.search(r"#define EB_CLIP_NAME +(\d+)", text).group(1)) == eb._Clip.name.size
 
 
 def test_an_older_library_says_so():

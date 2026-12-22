@@ -77,7 +77,11 @@ enum eb_result {
 	EB_ERR_IO = -8,             /* a transfer failed or the robot answered out of turn */
 	EB_ERR_DISCONNECTED = -9,   /* the robot went away */
 	EB_ERR_NOT_CONNECTED = -10, /* no eb_connect(), or the robot went away earlier */
-	EB_ERR_NOT_SUPPORTED = -11, /* this build has no such transport */
+	EB_ERR_NOT_SUPPORTED = -11, /* this build, or the robot's firmware, cannot do that */
+	EB_ERR_NO_CARD = -12,       /* no microSD card in the robot, or not a FAT32 one */
+	EB_ERR_NO_CLIP = -13,       /* the card has no such clip */
+	EB_ERR_CARD_FULL = -14,
+	EB_ERR_CARD = -15,          /* the card failed */
 };
 
 typedef struct eb_robot eb_robot;
@@ -105,7 +109,8 @@ EB_API void eb_free(eb_robot *bot);
 EB_API int eb_connect(eb_robot *bot, const char *where);
 
 /* Wait for the frame in flight and close the robot. EB_ERR_NOT_CONNECTED
- * if nothing was open. */
+ * if nothing was open. Another thread's eb_send_clip() ends here, with that
+ * error too, and the card stays as it was. */
 EB_API int eb_disconnect(eb_robot *bot);
 
 /* 1 while the robot is open and answering, else 0. */
@@ -176,6 +181,48 @@ EB_API int eb_get_senses(eb_robot *bot, int *event, int *count, int *held, float
 
 /* The name of an event, such as "wave" or "picked_up"; "" for no event. */
 EB_API const char *eb_event_name(int event);
+
+/*
+ * The robot's firmware, and the microSD card in its head. The clips on it are
+ * what the robot shows by itself while no program sends it frames; ebclip.py
+ * makes them from pictures, GIFs and videos.
+ *
+ * Each of these calls waits for the robot's answer, and may be made while
+ * another thread sends frames: they take turns. With a robot that runs the
+ * original firmware, or one before 3.1, they return EB_ERR_NOT_SUPPORTED.
+ */
+
+/* The version of the robot's firmware. Each pointer may be NULL. */
+EB_API int eb_get_firmware(eb_robot *bot, int *major, int *minor, int *patch);
+
+/* The card's size and what is free of it, in KB. Each pointer may be NULL. */
+EB_API int eb_get_card(eb_robot *bot, uint32_t *size_kb, uint32_t *free_kb);
+
+/* Room for a clip's name, with the zero at its end. */
+#define EB_CLIP_NAME  64
+
+struct eb_clip {
+	char name[EB_CLIP_NAME];
+	uint32_t size;              /* bytes */
+	int32_t event;              /* what it answers to (enum eb_event); 0: it is for now and then */
+};
+
+/* The clips on the card: `clips` gets the first `room` of them. Returns how
+ * many there are, or an error, which is negative. */
+EB_API int eb_list_clips(eb_robot *bot, struct eb_clip *clips, int room);
+
+/* Put a clip on the card, in the place of one with the same name. The name says
+ * when the robot shows it: "wave.ebc" and "wave-2.ebc" answer a wave, and so on
+ * for the other events (eb_event_name()); any other name is for now and then. It
+ * has letters, digits, spaces and _-.() only, ends in ".ebc", and has up to 55
+ * characters. */
+EB_API int eb_send_clip(eb_robot *bot, const char *name, const uint8_t *data, size_t size);
+
+/* For another thread, while eb_send_clip() is at it: how much of the clip has
+ * gone, from 0 to 1. Negative when none is being sent. */
+EB_API float eb_send_progress(eb_robot *bot);
+
+EB_API int eb_remove_clip(eb_robot *bot, const char *name);
 
 /* Raw access to the 32-byte block sent with the frames: copies `len`
  * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24,

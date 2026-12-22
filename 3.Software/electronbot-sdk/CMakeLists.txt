@@ -8,7 +8,7 @@
 # Windows: Visual Studio 2019 or later, or MinGW-w64; libusb is built here
 # from its pinned source. Linux: gcc or clang and libusb-1.0-0-dev.
 cmake_minimum_required(VERSION 3.20)
-project(electronbot VERSION 1.2.0 LANGUAGES C)
+project(electronbot VERSION 1.3.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
 option(EB_BUILD_TESTS "The tests (ctest)" ON)
@@ -109,7 +109,26 @@ if(EB_BUILD_TESTS)
     add_test(NAME cli_senses COMMAND electronbot-cli --robot loopback senses 2)
     set_tests_properties(cli_senses PROPERTIES PASS_REGULAR_EXPRESSION
       "standing still.*wave.*picked up.*in somebody's hands.*put down")
+    add_test(NAME cli_clips COMMAND electronbot-cli --robot loopback clips)
+    set_tests_properties(cli_clips PROPERTIES PASS_REGULAR_EXPRESSION "a card of 256.0 MB.*0 clips")
+    add_test(NAME cli_make_clip COMMAND test_robot --clip ${CMAKE_CURRENT_BINARY_DIR}/shaken-2.ebc)
+    set_tests_properties(cli_make_clip PROPERTIES FIXTURES_SETUP clip)
+    add_test(NAME cli_send COMMAND electronbot-cli --robot loopback send ${CMAKE_CURRENT_BINARY_DIR}/shaken-2.ebc)
+    set_tests_properties(cli_send PROPERTIES FIXTURES_REQUIRED clip PASS_REGULAR_EXPRESSION
+      "ok: shaken-2.ebc, 1.3 KB.*shaken-2.ebc +1.3 KB +shaken.*1 clip")
+    add_test(NAME cli_send_as COMMAND electronbot-cli --robot loopback send ${CMAKE_CURRENT_BINARY_DIR}/shaken-2.ebc party.ebc)
+    set_tests_properties(cli_send_as PROPERTIES FIXTURES_REQUIRED clip PASS_REGULAR_EXPRESSION
+      "party.ebc +1.3 KB +now and then")
+    add_test(NAME cli_remove COMMAND electronbot-cli --robot loopback remove party.ebc)
+    set_tests_properties(cli_remove PROPERTIES PASS_REGULAR_EXPRESSION "FAIL: no such clip on the card: party.ebc")
+    foreach(bad "send" "remove" "clips;now" "pattern;x" "dance" "check;3" "send;a;b;c")
+      string(REPLACE ";" "_" name "cli_usage_${bad}")
+      add_test(NAME ${name} COMMAND electronbot-cli --robot loopback ${bad})
+      set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "usage: electronbot-cli")
+    endforeach()
   endif()
+  get_property(tests DIRECTORY PROPERTY TESTS)
+  set_tests_properties(${tests} PROPERTIES TIMEOUT 60)
 endif()
 
 include(GNUInstallDirs)

@@ -79,8 +79,8 @@ static int fake_write(void *ctx, const uint8_t *data, size_t len, unsigned int t
 }
 
 static struct fake fake;
-static struct eb_transport transport = { "fake", fake_read, fake_write, NULL, &fake };
-static const struct eb_timing fast = { 1, 5, 10 };
+static struct eb_transport transport = { "fake", fake_read, fake_write, NULL, &fake, 0 };
+static const struct eb_timing fast = { 1, 5, 10, 1, 4 };
 static unsigned char frame[EB_FRAME_BYTES];
 
 static void reset(void)
@@ -239,6 +239,156 @@ static void test_extra_block_layout(void)
 	CHECK_EQ(extra[0], 0);
 }
 
+/* A robot that says what the test wants, and keeps what it is told. */
+struct teller {
+	const uint8_t *says[8];        /* in turn; NULL: nothing in time */
+	size_t sizes[8];
+	int reads, count;
+	size_t writes[8];
+	int written;
+	uint8_t got[EB_MESSAGE_HEAD + EB_MESSAGE_DATA + 64];
+	size_t len;
+	int gone_at;                   /* 1-based index of the write that finds it gone */
+};
+static struct teller teller;
+
+static int teller_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned int timeout_ms)
+{
+	struct teller *t = ctx;
+	int i = t->reads++;
+
+	(void)timeout_ms;
+	*got = 0;
+	if (i >= t->count || t->says[i] == NULL) {
+		return i >= t->count ? EB_ERR_DISCONNECTED : EB_ERR_TIMEOUT;
+	}
+	CHECK(t->sizes[i] <= size);
+	memcpy(buf, t->says[i], t->sizes[i]);
+	*got = t->sizes[i];
+	return EB_OK;
+}
+
+static int teller_write(void *ctx, const uint8_t *data, size_t len, unsigned int timeout_ms)
+{
+	struct teller *t = ctx;
+
+	(void)timeout_ms;
+	if (t->gone_at == t->written + 1) {
+		return EB_ERR_DISCONNECTED;
+	}
+	CHECK(t->written < 3 && t->len + len <= sizeof(t->got));
+	t->writes[t->written++] = len;
+	memcpy(t->got + t->len, data, len);
+	t->len += len;
+	return EB_OK;
+}
+
+static const struct eb_transport to_teller = { "teller", teller_read, teller_write, NULL, &teller,
+					       EB_RELEASE_MESSAGES };
+static const uint8_t a_status[EB_STATUS_BYTES] = { 0 };
+
+static void say(const uint8_t *what, size_t size)
+{
+	teller.says[teller.count] = what;
+	teller.sizes[teller.count++] = size;
+}
+
+static void test_a_message_is_one_transfer(void)
+{
+	static const uint8_t answer[64] = { 'E', 'B', 'A', '1', EB_MESSAGE_WRITE, 5, 0x34, 0x12, 1, 2, 3, 4 };
+	static uint8_t data[EB_MESSAGE_DATA];
+	struct eb_answer got;
+
+	test_fill_frame(data, sizeof(data), 9);
+	/* Every size that is near a boundary of its packets. */
+	for (size_t size = 0; size <= sizeof(data); size += size < 1200 || size > sizeof(data) - 600 ? 1 : 499) {
+		const struct eb_message m = { EB_MESSAGE_WRITE, 0x01020304, 0x0a0b0c0d, "wave.ebc", data, size };
+		const uint8_t head[] = {
+			'E', 'B', 'M', '1', 4, 0, 0x34, 0x12, 4, 3, 2, 1, 0x0d, 0x0c, 0x0b, 0x0a,
+			(uint8_t)size, (uint8_t)(size >> 8), 0, 0, 0, 0, 0, 0,
+			'w', 'a', 'v', 'e', '.', 'e', 'b', 'c', 0,
+		};
+
+		memset(&teller, 0, sizeof(teller));
+		say(a_status, sizeof(a_status));
+		say(answer, sizeof(answer));
+		CHECK_EQ(eb_protocol_ask(&to_teller, &m, 0x1234, &got, &fast), EB_OK);
+		CHECK_EQ(got.result, 5);
+		CHECK_EQ(eb_answer_value(&got, 1), 0x04030201);
+		CHECK(memcmp(teller.got, head, sizeof(head)) == 0);
+		CHECK(memcmp(teller.got + EB_MESSAGE_HEAD, data, size) == 0);
+		/* Whole packets, then one that is short at any speed. */
+		for (int i = 0; i < teller.written - 1; i++) {
+			CHECK_EQ(teller.writes[i] % 512, 0);
+		}
+		CHECK(teller.writes[teller.written - 1] < 512 && teller.writes[teller.written - 1] % 64 != 0);
+		CHECK(teller.len >= EB_MESSAGE_HEAD + size && teller.len <= EB_MESSAGE_HEAD + size + 4);
+		CHECK(teller.len < EB_CHUNK_IMAGE_BYTES);
+	}
+}
+
+static void test_the_answer_may_not_be_the_first_thing(void)
+{
+	static const uint8_t answer[100] = { 'E', 'B', 'A', '1', EB_MESSAGE_LIST, 0, 7, 0, [96] = 9, [99] = 1 };
+	static const uint8_t to_another[64] = { 'E', 'B', 'A', '1', EB_MESSAGE_LIST, 0, 6, 0 };
+	static const uint8_t of_another[64] = { 'E', 'B', 'A', '1', EB_MESSAGE_ABOUT, 0, 7, 0 };
+	const struct eb_message m = { EB_MESSAGE_LIST, 0, 0, NULL, NULL, 0 };
+	struct eb_answer got;
+
+	/* The answer that a program did not wait for, even before the status. */
+	memset(&teller, 0, sizeof(teller));
+	say(to_another, sizeof(to_another));
+	say(NULL, 0);
+	say(a_status, sizeof(a_status));
+	say(of_another, sizeof(of_another));
+	say(NULL, 0);
+	say(a_status, sizeof(a_status));
+	say(answer, sizeof(answer));
+	CHECK_EQ(eb_protocol_ask(&to_teller, &m, 7, &got, &fast), EB_OK);
+	CHECK_EQ(teller.written, 1);
+	CHECK_EQ(teller.writes[0], EB_MESSAGE_HEAD);
+	CHECK_EQ(got.len, sizeof(answer));
+	CHECK_EQ(eb_answer_value(&got, 23), 0x01000009);
+	CHECK_EQ(eb_answer_value(&got, 24), 0);
+
+	/* One that does not come. */
+	memset(&teller, 0, sizeof(teller));
+	for (int i = 0; i < 8; i++) {
+		say(a_status, sizeof(a_status));
+	}
+	CHECK_EQ(eb_protocol_ask(&to_teller, &m, 7, &got, &fast), EB_ERR_TIMEOUT);
+	CHECK_EQ(teller.reads, 1 + (int)fast.answer_attempts);
+}
+
+static void test_messages_that_do_not_arrive(void)
+{
+	static uint8_t data[EB_MESSAGE_DATA + 1];
+	char name[EB_MESSAGE_NAME + 1];
+	struct eb_message m = { EB_MESSAGE_WRITE, 0, 0, name, data, sizeof(data) };
+	struct eb_answer got;
+
+	/* These are never sent. */
+	memset(&teller, 0, sizeof(teller));
+	memset(name, 'a', sizeof(name));
+	name[EB_MESSAGE_NAME] = '\0';
+	CHECK_EQ(eb_protocol_ask(&to_teller, &m, 1, &got, &fast), EB_ERR_INVALID);
+	m.size--;
+	CHECK_EQ(eb_protocol_ask(&to_teller, &m, 1, &got, &fast), EB_ERR_INVALID);
+	CHECK_EQ(teller.reads, 0);
+	name[EB_MESSAGE_NAME - 1] = '\0';
+
+	/* The robot goes away: before it, in each of its pieces, and before the answer. */
+	CHECK_EQ(eb_protocol_ask(&to_teller, &m, 1, &got, &fast), EB_ERR_DISCONNECTED);
+	for (int i = 1; i <= 4; i++) {
+		memset(&teller, 0, sizeof(teller));
+		say(a_status, sizeof(a_status));
+		teller.gone_at = i;
+		CHECK_EQ(eb_protocol_ask(&to_teller, &m, 1, &got, &fast), EB_ERR_DISCONNECTED);
+		CHECK_EQ(teller.written, i - 1);
+	}
+	CHECK(memcmp(teller.got + 24, name, sizeof(name) - 1) == 0);
+}
+
 int main(void)
 {
 	RUN(test_sizes_are_the_original_ones);
@@ -251,5 +401,8 @@ int main(void)
 	RUN(test_a_failed_write_stops_the_frame);
 	RUN(test_bad_chunk_numbers_are_refused);
 	RUN(test_extra_block_layout);
+	RUN(test_a_message_is_one_transfer);
+	RUN(test_the_answer_may_not_be_the_first_thing);
+	RUN(test_messages_that_do_not_arrive);
 	return test_failures();
 }
