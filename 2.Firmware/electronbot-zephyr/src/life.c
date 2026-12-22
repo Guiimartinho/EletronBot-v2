@@ -80,9 +80,11 @@ void eb_life_update(struct eb_life *l, uint32_t now, const struct eb_life_senses
 	enum eb_look look = EB_LOOK_NEUTRAL;
 	uint32_t quiet;
 
+	l->news = EB_EVENT_NONE;
+	l->fancy = false;
 	if (senses->count != l->count) {
 		l->count = senses->count;
-		l->event = senses->event;
+		l->event = l->news = senses->event;
 		l->noticed = now;
 		l->stirred = now;
 		answer = &reflexes[l->event];
@@ -109,6 +111,7 @@ void eb_life_update(struct eb_life *l, uint32_t now, const struct eb_life_senses
 		eb_face_look(&l->face, 0.0f, 0.0f);
 	} else {
 		if (past(now, l->next_whim)) {
+			l->fancy = true;
 			l->whim = whims[(int)eb_face_random(&l->face, 0, ARRAY_SIZE(whims))];
 			l->whim_until = after(l, now, 1800, 3500);
 			l->next_whim = after(l, l->whim_until, 15000, 50000);

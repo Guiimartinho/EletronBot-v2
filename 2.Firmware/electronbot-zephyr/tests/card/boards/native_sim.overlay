@@ -1,0 +1,10 @@
+/* The file system takes the names of its disks from here. The disk is the test's (src/fakes.c),
+ * not this driver's (prj.conf). */
+/ {
+	card {
+		compatible = "zephyr,ram-disk";
+		disk-name = "SD";
+		sector-size = <512>;
+		sector-count = <16384>;
+	};
+};

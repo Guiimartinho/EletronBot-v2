@@ -30,6 +30,8 @@ struct eb_life {
 	enum eb_event event;    /* its answer under way is to this, */
 	uint32_t noticed;       /* since then */
 	uint32_t stirred;       /* when something last happened around it */
+	enum eb_event news;     /* what it has just noticed, in this very update */
+	bool fancy;             /* a whim begins in this update */
 	enum eb_look whim;
 	uint32_t whim_until, next_whim;
 	uint32_t next_glance;

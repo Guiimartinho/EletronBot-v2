@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+#include "card.h"
 #include "display.h"
 #include "protocol.h"
 #include "robot.h"
@@ -35,6 +36,7 @@ int main(void)
 	(void)eb_servo_bus_init();
 	eb_robot_init(&robot);
 	eb_sensors_start();
+	eb_card_start();
 
 	eb_watchdog_start();
 	eb_stream_run(&robot);

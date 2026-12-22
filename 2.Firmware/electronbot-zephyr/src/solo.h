@@ -1,8 +1,9 @@
 /*
- * The display while no program on the PC sends pictures: the robot's own face (life.h).
+ * The display while no program on the PC sends pictures: the robot's own face (life.h), or
+ * a clip from the microSD card (card.h).
  *
  * It draws in a buffer that the stream lends it: one half is drawn while the other goes to
- * the display. Each picture is only the rows where something is, or was.
+ * the display. Each picture is only the part where something is, or was.
  */
 #ifndef ELECTRONBOT_SOLO_H_
 #define ELECTRONBOT_SOLO_H_
@@ -11,10 +12,11 @@
 #include <stdint.h>
 
 #include "face.h"
+#include "senses.h"
 
 struct eb_solo_view {
 	const struct eb_face *face;
-	uint32_t pictures;      /* since the firmware started */
+	uint32_t pictures;      /* of the face, since the firmware started */
 	uint32_t draw_us;       /* what the last one took to draw */
 	bool dark;              /* the display is off: it sleeps */
 };
@@ -34,6 +36,9 @@ void eb_solo_stop(void);
  * any thread. */
 void eb_solo_show(enum eb_look look);
 void eb_solo_fill(uint32_t rgb);
+
+/* A clip that answers to `event`; for EB_EVENT_NONE, one of the others. */
+void eb_solo_play(enum eb_event event);
 
 void eb_solo_get(struct eb_solo_view *out);
 

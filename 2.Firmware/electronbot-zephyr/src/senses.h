@@ -39,6 +39,9 @@ enum eb_event {
 	EB_EVENTS
 };
 
+/* As in the host SDK (eb_event_name()): "wave", "picked_up"; "nothing" for EB_EVENT_NONE. */
+const char *eb_senses_name(enum eb_event event);
+
 struct eb_senses {
 	enum eb_event event;    /* the last one */
 	uint8_t count;          /* one more with each, from 15 back to 0 */

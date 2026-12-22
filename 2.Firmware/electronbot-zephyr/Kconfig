@@ -107,6 +107,33 @@ config EB_LIFE_DARK_S
 	help
 	  A hand, or somebody who moves the robot, wakes it up. 0: never.
 
+config EB_CARD
+	bool "Clips from the microSD card"
+	default y
+	depends on FAT_FILESYSTEM_ELM
+	help
+	  Pictures and animations in the card's folder "faces" become part of
+	  what the robot does by itself (card.h). The original firmware does not
+	  use the card.
+
+if EB_CARD
+
+config EB_CARD_BLOCK
+	int "Bytes to read from the card at a time"
+	default 4096
+	help
+	  A multiple of 512. There are two of these in RAM.
+
+config EB_CARD_RETRY_S
+	int "Seconds between two looks for a card"
+	default 20
+
+config EB_CARD_STACK_SIZE
+	int "Stack of the thread that reads the card"
+	default 2048
+
+endif # EB_CARD
+
 endif # EB_LIFE
 
 config EB_WATCHDOG_MS

@@ -1,0 +1,2 @@
+# The firmware's options (EB_*), then Zephyr's.
+rsource "../../Kconfig"
