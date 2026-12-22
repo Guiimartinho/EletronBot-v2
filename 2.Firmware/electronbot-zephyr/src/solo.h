@@ -58,6 +58,11 @@ static inline void eb_solo_stop(void)
 {
 }
 
+static inline void eb_solo_show(enum eb_look look)
+{
+	(void)look;
+}
+
 #endif
 
 #endif /* ELECTRONBOT_SOLO_H_ */

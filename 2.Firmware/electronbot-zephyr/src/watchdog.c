@@ -38,8 +38,9 @@ void eb_watchdog_start(void)
 
 void eb_watchdog_feed(void)
 {
-	if (channel >= 0 && !starving) {
-		(void)wdt_feed(wdt, channel);
+	/* Before eb_watchdog_start() too: the bootloader leaves it running. */
+	if (!starving) {
+		(void)wdt_feed(wdt, MAX(channel, 0));
 	}
 }
 

@@ -136,6 +136,41 @@ endif # EB_CARD
 
 endif # EB_LIFE
 
+config EB_UPDATE
+	bool "Take a new firmware over USB"
+	default y if BOOTLOADER_MCUBOOT
+	depends on BOOTLOADER_MCUBOOT || ARCH_POSIX
+	select FLASH
+	select FLASH_MAP
+	select STREAM_FLASH
+	select IMG_MANAGER
+	select REBOOT
+	help
+	  A program on the PC sends it (update.h), and the bootloader puts it in the
+	  place of this one: that needs a build with it (west build --sysbuild).
+
+if EB_UPDATE
+
+config EB_TRIAL_S
+	int "Seconds for a new firmware to show that it works"
+	default 120
+	help
+	  Until a program on the PC has read an answer from it. After that time the
+	  robot goes back to the firmware it had before.
+
+endif # EB_UPDATE
+
+if BOOTLOADER_MCUBOOT
+
+# Which board a firmware is for: the robot takes no other.
+config MCUBOOT_IMGTOOL_UUID_CID
+	default y
+
+config MCUBOOT_IMGTOOL_UUID_CID_NAME
+	default "f1767b69-c805-4750-9f66-d3927ed21c90"
+
+endif # BOOTLOADER_MCUBOOT
+
 config EB_WATCHDOG_MS
 	int "Longest time for the firmware to be stuck before the chip restarts"
 	default 4000

@@ -12,6 +12,9 @@
  *   eb face [name]                     the robot's own face, or one of its expressions
  *   eb card [event]                    the microSD card, or a clip of it: what the robot
  *                                      answers to an event, or "other"
+ *   eb update [take|keep]              this firmware, and whether there is a new one; use the
+ *                                      one in the second place; end the trial of this one
+ *   eb restart
  *   eb watchdog                        stop feeding the watchdog: the chip
  *                                      restarts after CONFIG_EB_WATCHDOG_MS
  *
@@ -34,6 +37,7 @@
 #include "servo_bus.h"
 #include "solo.h"
 #include "stream.h"
+#include "update.h"
 #include "watchdog.h"
 
 static int parse_joint(const struct shell *sh, const char *arg)
@@ -115,6 +119,48 @@ static int cmd_watchdog(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "the chip restarts in %d ms or less", CONFIG_EB_WATCHDOG_MS);
 	return 0;
 }
+
+#ifdef CONFIG_EB_UPDATE
+
+static int cmd_update(const struct shell *sh, size_t argc, char **argv)
+{
+	static const char *const states[] = {
+		[EB_UPDATE_NONE] = "",
+		[EB_UPDATE_TRIAL] = ", on trial",
+		[EB_UPDATE_READY] = "; a new one starts with the next restart",
+	};
+	struct eb_update_view v;
+
+	if (argc > 1 && strcmp(argv[1], "take") == 0) {
+		int ret = eb_update_take();
+
+		if (ret != 0) {
+			shell_error(sh, "there is none that can be used (%d)", ret);
+			return ret;
+		}
+	} else if (argc > 1 && strcmp(argv[1], "keep") == 0) {
+		eb_update_keep();
+	} else if (argc > 1) {
+		shell_error(sh, "take or keep");
+		return -EINVAL;
+	}
+	eb_update_get(&v);
+	shell_print(sh, "firmware %d.%d.%d, build %08x%s", EB_FIRMWARE_VERSION >> 16,
+		    EB_FIRMWARE_VERSION >> 8 & 0xff, EB_FIRMWARE_VERSION & 0xff, v.build,
+		    states[v.state]);
+	return 0;
+}
+
+static int cmd_restart(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	eb_update_restart();
+	return 0;
+}
+
+#endif
 
 static int cmd_servo_get(const struct shell *sh, size_t argc, char **argv)
 {
@@ -385,6 +431,21 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_lcd_cmds,
 	SHELL_CMD_ARG(fill, NULL, "<rrggbb>", cmd_lcd_fill, 2, 0),
 	SHELL_SUBCMD_SET_END);
 
+/* The commands of the parts that are not in this firmware. */
+#ifndef CONFIG_EB_SENSES
+#define cmd_senses NULL
+#endif
+#ifndef CONFIG_EB_LIFE
+#define cmd_face NULL
+#endif
+#ifndef CONFIG_EB_CARD
+#define cmd_card NULL
+#endif
+#ifndef CONFIG_EB_UPDATE
+#define cmd_update NULL
+#define cmd_restart NULL
+#endif
+
 SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_CMD(status, NULL, "Stream counters and joints", cmd_status),
 	SHELL_COND_CMD(CONFIG_EB_SENSES, senses, NULL, "The gesture and motion sensors", cmd_senses),
@@ -392,6 +453,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
 	SHELL_COND_CMD_ARG(CONFIG_EB_LIFE, face, NULL, "[expression]", cmd_face, 1, 1),
 	SHELL_COND_CMD_ARG(CONFIG_EB_CARD, card, NULL, "[event|other|test]", cmd_card, 1, 1),
+	SHELL_COND_CMD_ARG(CONFIG_EB_UPDATE, update, NULL, "[take|keep]", cmd_update, 1, 1),
+	SHELL_COND_CMD(CONFIG_EB_UPDATE, restart, NULL, "Restart the chip", cmd_restart),
 	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",
 		  cmd_watchdog),
 	SHELL_SUBCMD_SET_END);

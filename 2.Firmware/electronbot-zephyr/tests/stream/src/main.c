@@ -28,8 +28,12 @@
 #include "servo_bus.h"
 #include "solo.h"
 #include "stream.h"
+#include "update.h"
 #include "usb_link.h"
 
+#ifdef CONFIG_EB_UPDATE
+#include "board.h"
+#endif
 #include "gc9a01_emul.h"
 #include "host.h"
 #include "legacy_reference.h"
@@ -111,6 +115,22 @@ static void settle(const uint8_t extra[EB_EXTRA_BYTES])
 	}
 }
 
+#ifdef CONFIG_EB_UPDATE
+static struct file first, second;
+#endif
+
+/* The one that runs, as far as the flash can tell. */
+static void put_first_firmware(void)
+{
+#ifdef CONFIG_EB_UPDATE
+	load(&first, "first");
+	load(&second, "second");
+	memset(flash(), 0xff, NEXT + NEXT_SIZE);
+	memcpy(flash() + FIRST, first.data, first.size);
+	eb_update_start();
+#endif
+}
+
 static void *suite_setup(void)
 {
 	/* Each emulated servo starts at its neutral position (model angle 0). */
@@ -122,6 +142,7 @@ static void *suite_setup(void)
 	}
 
 	zassert_ok(fs_mkfs(FS_FATFS, (uintptr_t)"SD:", NULL, 0));
+	put_first_firmware();
 
 	/* The real panel starts with anything in its memory. */
 	memset(gc9a01_emul()->ram, 0xaa, sizeof(gc9a01_emul()->ram));
@@ -149,7 +170,7 @@ ZTEST(head, test_01_device_descriptor)
 	zassert_equal(got[5], 0x00, "bDeviceSubClass");
 	zassert_equal(got[6], 0x00, "bDeviceProtocol");
 	zassert_mem_equal(&got[7], &legacy_usb_hs_device[7], 5, "packet size, VID, PID");
-	zassert_equal(sys_get_le16(&got[12]), 0x0310, "bcdDevice");
+	zassert_equal(sys_get_le16(&got[12]), 0x0320, "bcdDevice");
 	zassert_mem_equal(&got[14], &legacy_usb_hs_device[14], 4, "strings, configurations");
 }
 
@@ -726,16 +747,22 @@ ZTEST(head, test_16_what_the_robot_says_of_itself)
 	/* It is ready for the next thing at once. */
 	zassert_ok(host_read(status[0], EB_STATUS_BYTES, &len, K_MSEC(50)));
 	zassert_equal(len, EB_STATUS_BYTES);
-	zassert_equal(value(1), 0x030100);
+	zassert_equal(value(1), 0x030200);
+	zassert_equal(value(2), (IS_ENABLED(CONFIG_EB_CARD) ? EB_CAN_SHOW_CLIPS : 0) |
+				(IS_ENABLED(CONFIG_EB_UPDATE) ? EB_CAN_UPDATE : 0));
 	if (IS_ENABLED(CONFIG_EB_CARD)) {
-		zassert_equal(value(2), EB_CAN_SHOW_CLIPS);
 		zassert_between_inclusive(value(3), 3500, 4096);
 		zassert_within(value(4), value(3), 40);
 	} else {
-		zassert_equal(value(2), 0);
 		zassert_equal(value(3), 0);
 		zassert_equal(value(4), 0);
 	}
+#ifdef CONFIG_EB_UPDATE
+	zassert_equal(value(5), build(&first));
+#else
+	zassert_equal(value(5), 0);
+#endif
+	zassert_equal(value(6), EB_UPDATE_NONE);
 }
 
 ZTEST(head, test_17_a_clip_goes_to_the_card)
@@ -894,13 +921,13 @@ static k_tid_t messages_thread(void)
 }
 
 /* Ask, and do not wait. */
-static void ask_only(void)
+static void ask_only(enum eb_message what)
 {
 	size_t len;
 
 	memset(clip, 0, EB_MESSAGE_HEAD);
 	memcpy(clip, EB_MESSAGE_MAGIC, 4);
-	clip[EB_MESSAGE_WHAT_OFF] = EB_MESSAGE_ABOUT;
+	clip[EB_MESSAGE_WHAT_OFF] = what;
 	zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
 	zassert_equal(len, EB_STATUS_BYTES);
 	zassert_ok(host_write(clip, EB_MESSAGE_HEAD, K_SECONDS(1)));
@@ -930,7 +957,7 @@ static void reset_while_it_answers(bool frames)
 			zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
 		}
 		k_thread_suspend(messages_thread());
-		ask_only();
+		ask_only(EB_MESSAGE_ABOUT);
 		zassert_ok(host_configure(0));
 		zassert_ok(host_configure(1));
 		if (i % 3 == 0) {
@@ -978,7 +1005,7 @@ ZTEST(head, test_21_a_slow_answer)
 		settle(extra);
 		zassert_false(robot.alone);
 		k_thread_suspend(messages);
-		ask_only();
+		ask_only(EB_MESSAGE_ABOUT);
 		k_msleep(ms);
 		zassert_false(robot.alone);
 		zassert_true(robot.enabled);
@@ -993,5 +1020,133 @@ ZTEST(head, test_21_a_slow_answer)
 		zassert_true(robot.alone);
 	}
 }
+
+/* ------------------------------------------------ a new firmware (more in tests/update) */
+
+#ifdef CONFIG_EB_UPDATE
+
+static volatile int restarts;
+
+void eb_update_restart(void)
+{
+	restarts++;
+}
+
+static void send_firmware(const struct file *f, enum eb_answer at_the_end)
+{
+	struct sdk_message m = { .what = EB_MESSAGE_UPDATE, .total = f->size };
+
+	for (; m.offset < m.total; m.offset += m.size) {
+		m.data = f->data + m.offset;
+		m.size = MIN(EB_MESSAGE_DATA, m.total - m.offset);
+		ask(&m, m.offset + m.size < m.total ? EB_ANSWER_OK : at_the_end);
+	}
+}
+
+ZTEST(head, test_22_a_new_firmware)
+{
+	static const float model[6] = { 0 };
+	const struct sdk_message about = { .what = EB_MESSAGE_ABOUT };
+	static struct file another;
+	float measured[6];
+
+	load(&another, "for_another");
+	send_firmware(&another, EB_ANSWER_WRONG);
+	ask(&about, EB_ANSWER_OK);
+	zassert_equal(value(6), EB_UPDATE_NONE);
+
+	send_firmware(&second, EB_ANSWER_OK);
+	ask(&about, EB_ANSWER_OK);
+	zassert_equal(value(5), build(&first));
+	zassert_equal(value(6), EB_UPDATE_READY);
+	/* It goes on as it was until somebody restarts it. */
+	draw_face(frame, 3, 3, 30);
+	zassert_equal(sdk_send_frame(frame, model, false, measured), 0);
+	k_msleep(20);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+	zassert_equal(restarts, 0);
+
+	/* The new one starts, and this is the first answer that a program reads from it. */
+	zassert_true(bootloader());
+	eb_update_start();
+	ask(&about, EB_ANSWER_OK);
+	zassert_equal(value(5), build(&second));
+	zassert_equal(value(6), EB_UPDATE_TRIAL);
+	ask(&about, EB_ANSWER_OK);
+	zassert_equal(value(6), EB_UPDATE_NONE);
+	zassert_false(bootloader(), "the old one is back");
+}
+
+static float joint_at(int j)
+{
+	return eb_joint_servo_to_model(&eb_joints[j], servo_emul(eb_joints[j].i2c_addr)->angle);
+}
+
+/* The last test: after it there is no robot on the bus. */
+ZTEST(head, test_23_a_restart)
+{
+	static const float up[6] = { 10.0f, 20.0f, 150.0f, 20.0f, 150.0f, 60.0f };
+	const struct sdk_message about = { .what = EB_MESSAGE_ABOUT };
+	uint8_t extra[EB_EXTRA_BYTES];
+	size_t len;
+
+	/* The program goes without reading the answer: the robot stays. */
+	ask_only(EB_MESSAGE_RESTART);
+	zassert_ok(host_configure(0));
+	zassert_ok(host_configure(1));
+	k_msleep(200);
+	ask(&about, EB_ANSWER_OK);
+	k_msleep(200);
+	zassert_equal(restarts, 0);
+	zassert_ok(host_read(status[0], EB_STATUS_BYTES, &len, K_SECONDS(1)));
+
+	/* Its servos hold their joints up, for as long as the program is there, however quiet; and
+	 * they would do it all the time that a restart takes. */
+	make_extra(extra, true, up);
+	extra[EB_EXTRA_MARK_OFF] = EB_EXTRA_MARK;
+	extra[EB_EXTRA_HOLD_OFF] = 0;
+	settle(extra);
+	for (int j = 0; j < EB_JOINT_COUNT; j++) {
+		zassert_true(servo_emul(eb_joints[j].i2c_addr)->enabled);
+		zassert_within(joint_at(j), up[j], 1.0f);
+	}
+	ask_only(EB_MESSAGE_RESTART);
+	/* A piece of another picture comes at the last moment, and changes nothing. */
+	k_thread_suspend(&engine_thread);
+	zassert_ok(host_read(answer, sizeof(answer), &len, K_SECONDS(1)));
+	zassert_mem_equal(answer, EB_ANSWER_MAGIC, 4);
+	zassert_equal(answer[EB_ANSWER_RESULT_OFF], EB_ANSWER_OK);
+	memcpy(clip + EB_CHUNK_IMAGE_BYTES, extra, sizeof(extra));
+	zassert_ok(host_write(clip, EB_RX_BUF_BYTES, K_SECONDS(1)));
+	k_thread_resume(&engine_thread);
+	k_msleep(100);
+	zassert_false(host_has_device());
+	zassert_equal(restarts, 0);
+	for (int ms = 0; restarts == 0; ms += 10) {
+		zassert_true(ms < 5000);
+		k_msleep(10);
+	}
+	for (int j = 0; j < EB_JOINT_COUNT; j++) {
+		zassert_false(servo_emul(eb_joints[j].i2c_addr)->enabled);
+		zassert_within(joint_at(j), 0.0f, 1.0f);
+	}
+}
+
+#else
+
+ZTEST(head, test_22_no_new_firmware)
+{
+	const struct sdk_message messages[] = {
+		{ .what = EB_MESSAGE_UPDATE, .total = 4, .size = 4, .data = clip },
+		{ .what = EB_MESSAGE_RESTART },
+		{ .what = EB_MESSAGE_ABOUT },
+	};
+
+	ask(&messages[0], EB_ANSWER_UNKNOWN);
+	ask(&messages[1], EB_ANSWER_UNKNOWN);
+	ask(&messages[2], EB_ANSWER_OK);
+}
+
+#endif
 
 ZTEST_SUITE(head, NULL, suite_setup, NULL, NULL, NULL);

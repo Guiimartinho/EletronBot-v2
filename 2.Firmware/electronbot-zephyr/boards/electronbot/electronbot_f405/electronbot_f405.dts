@@ -20,6 +20,7 @@
 		zephyr,shell-uart = &usart1;
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
 		zephyr,dtcm = &ccm0;
 	};
 
@@ -56,6 +57,41 @@
 	ahb-prescaler = <1>;
 	apb1-prescaler = <4>;
 	apb2-prescaler = <2>;
+};
+
+/* At 3.3 V the flash takes 32 bits at a time, and erases a sector of 128 KB in 1 to 2 s. The
+ * sectors before the firmware's are smaller. */
+&flash0 {
+	write-block-size = <4>;
+	erase-block-size = <DT_SIZE_K(128)>;
+	max-erase-time = <2000>;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* Sectors 0 to 3, 16 KB each: the bootloader. Sector 4 (64 KB) is free. */
+		boot_partition: partition@0 {
+			label = "mcuboot";
+			reg = <0x0 DT_SIZE_K(64)>;
+			read-only;
+		};
+
+		/* Sectors 5 to 7, 128 KB each: the firmware that runs, 256 KB at most. The
+		 * bootloader keeps its notes in the last one. */
+		slot0_partition: partition@20000 {
+			label = "image-0";
+			reg = <0x20000 DT_SIZE_K(384)>;
+		};
+
+		/* Sectors 8 to 11: the next firmware, from the second sector on; and later the
+		 * one there was before, from the first. */
+		slot1_partition: partition@80000 {
+			label = "image-1";
+			reg = <0x80000 DT_SIZE_K(512)>;
+		};
+	};
 };
 
 &iwdg {
