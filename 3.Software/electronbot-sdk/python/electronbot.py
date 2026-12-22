@@ -1,0 +1,270 @@
+"""Python binding of the ElectronBot SDK, on ctypes: nothing to compile.
+
+    from electronbot import Robot
+
+    with Robot() as bot:                          # the first robot on USB
+        bot.set_image(rgb)                        # 240 x 240 x 3 bytes, RGB
+        bot.set_joints([0, 0, 0, 0, 0, 10])       # degrees; motors on
+        bot.sync()                                # returns at once
+        print(bot.joints())                       # as of the last frame
+
+Robot("loopback") is a robot emulated inside the SDK: no hardware. The
+other addresses are those of eb_connect(): "usb", "usb:VVVV:PPPP", and
+None for $ELECTRONBOT_ROBOT or else "usb".
+
+The library (electronbot.dll, libelectronbot.so, libelectronbot.dylib) is
+looked for in this order: the path given (the file or its folder),
+$ELECTRONBOT_SDK (the same), the SDK's build folder next to this file, and
+the system's library path.
+"""
+import ctypes
+import ctypes.util
+import os
+import sys
+
+WIDTH = HEIGHT = 240
+FRAME_BYTES = WIDTH * HEIGHT * 3
+JOINTS = 6
+EXTRA_BYTES = 32
+
+# Result codes (enum eb_result in electronbot.h).
+OK = 0
+ERR_INVALID = -1
+ERR_NO_MEMORY = -2
+ERR_NOT_FOUND = -3
+ERR_ACCESS = -4
+ERR_BUSY = -5
+ERR_DRIVER = -6
+ERR_TIMEOUT = -7
+ERR_IO = -8
+ERR_DISCONNECTED = -9
+ERR_NOT_CONNECTED = -10
+ERR_NOT_SUPPORTED = -11
+
+if sys.platform == "win32":
+    LIBRARY_NAME = "electronbot.dll"
+elif sys.platform == "darwin":
+    LIBRARY_NAME = "libelectronbot.dylib"
+else:
+    LIBRARY_NAME = "libelectronbot.so"
+
+SDK_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# Where `cmake -B build` puts it: build/ (Ninja, Makefiles) or build/Release/
+# and the like (Visual Studio).
+BUILD_DIR = os.path.join(SDK_DIR, "build")
+
+
+class RobotError(RuntimeError):
+    """A failed SDK call: `code` is its result code, the message says why."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _candidates(path):
+    if os.path.isdir(path):
+        for sub in ("", "Release", "RelWithDebInfo", "Debug"):
+            yield os.path.join(path, sub, LIBRARY_NAME)
+    else:
+        yield path
+
+
+def find_library(path=None):
+    """The SDK library's path, or None if it is nowhere to be found."""
+    tried = []
+    if path:
+        tried.append(path)
+    elif os.environ.get("ELECTRONBOT_SDK"):
+        tried.append(os.environ["ELECTRONBOT_SDK"])
+    else:
+        tried.append(BUILD_DIR)
+        tried.append(os.path.dirname(os.path.abspath(__file__)))
+    for place in tried:
+        for candidate in _candidates(place):
+            if os.path.isfile(candidate):
+                return os.path.abspath(candidate)
+    if path or os.environ.get("ELECTRONBOT_SDK"):
+        return None
+    return ctypes.util.find_library("electronbot")
+
+
+_loaded = {}
+
+
+def load_library(path=None):
+    """The SDK library, loaded once per path, with its functions declared."""
+    found = find_library(path)
+    if found is None:
+        where = path or os.environ.get("ELECTRONBOT_SDK") or "the SDK's build folder"
+        raise FileNotFoundError(
+            f"ElectronBot SDK library ({LIBRARY_NAME}) not found in {where}: build it with "
+            f"cmake -B build && cmake --build build --config Release in {SDK_DIR}, or set "
+            f"ELECTRONBOT_SDK to it")
+    if found in _loaded:
+        return _loaded[found]
+    if sys.platform == "win32" and os.path.isabs(found):
+        with os.add_dll_directory(os.path.dirname(found)):
+            lib = ctypes.CDLL(found)
+    else:
+        lib = ctypes.CDLL(found)
+    _declare(lib)
+    _loaded[found] = lib
+    return lib
+
+
+def _declare(lib):
+    p, i, f = ctypes.c_void_p, ctypes.c_int, ctypes.c_float
+    functions = {
+        "eb_version": ([], ctypes.c_char_p),
+        "eb_strerror": ([i], ctypes.c_char_p),
+        "eb_new": ([], p),
+        "eb_free": ([p], None),
+        "eb_connect": ([p, ctypes.c_char_p], i),
+        "eb_disconnect": ([p], i),
+        "eb_is_connected": ([p], i),
+        "eb_last_error": ([p], ctypes.c_char_p),
+        "eb_set_image": ([p, ctypes.c_char_p], i),
+        "eb_set_joints": ([p, ctypes.POINTER(f), i], i),
+        "eb_set_extra": ([p, ctypes.c_char_p, ctypes.c_size_t], i),
+        "eb_sync": ([p], i),
+        "eb_wait": ([p], i),
+        "eb_get_joints": ([p, ctypes.POINTER(f)], i),
+        "eb_get_extra": ([p, ctypes.c_char_p], i),
+        "eb_frames": ([p], ctypes.c_uint32),
+        "eb_loopback_received": ([p, ctypes.c_char_p, ctypes.c_char_p], i),
+    }
+    for name, (args, result) in functions.items():
+        fn = getattr(lib, name)
+        fn.argtypes = args
+        fn.restype = result
+
+
+def version(library=None):
+    """The SDK library's version, as "MAJOR.MINOR.PATCH"."""
+    return load_library(library).eb_version().decode()
+
+
+def _bytes(data, size, what):
+    raw = data.tobytes() if hasattr(data, "tobytes") else bytes(data)
+    if len(raw) != size:
+        raise ValueError(f"{what} must be {size} bytes, not {len(raw)}")
+    return raw
+
+
+class Robot:
+    """One ElectronBot. Connects on creation unless connect=False."""
+
+    def __init__(self, where=None, library=None, connect=True):
+        self._lib = load_library(library)
+        self._bot = self._lib.eb_new()
+        if not self._bot:
+            raise MemoryError("eb_new failed")
+        if connect:
+            self.connect(where)
+
+    # --- connection -------------------------------------------------------
+
+    def connect(self, where=None):
+        """Open the robot; RobotError says why not (and what to do)."""
+        arg = where.encode() if where else None
+        self._check(self._lib.eb_connect(self._handle(), arg))
+
+    def disconnect(self):
+        """Wait for the frame in flight and close the robot."""
+        if self._bot:
+            self._lib.eb_disconnect(self._bot)
+
+    def close(self):
+        """Disconnect and free the handle; the Robot is unusable after."""
+        if self._bot:
+            self._lib.eb_free(self._bot)
+            self._bot = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:   # interpreter shutdown
+            pass
+
+    @property
+    def connected(self):
+        return bool(self._bot) and bool(self._lib.eb_is_connected(self._bot))
+
+    @property
+    def last_error(self):
+        return self._lib.eb_last_error(self._handle()).decode(errors="replace")
+
+    @property
+    def frames(self):
+        """Frames sent since connect()."""
+        return int(self._lib.eb_frames(self._handle()))
+
+    # --- the next frame ---------------------------------------------------
+
+    def set_image(self, rgb):
+        """The display image: 240 x 240 x 3 bytes, RGB, row by row (bytes or
+        a uint8 array). It stays until it is set again."""
+        self._check(self._lib.eb_set_image(self._handle(), _bytes(rgb, FRAME_BYTES, "the image")))
+
+    def set_joints(self, angles, enable=True):
+        """The six joint set-points in degrees; `enable` switches the motors."""
+        angles = [float(a) for a in angles]
+        if len(angles) != JOINTS:
+            raise ValueError(f"{JOINTS} joint angles, not {len(angles)}")
+        self._check(self._lib.eb_set_joints(self._handle(), (ctypes.c_float * JOINTS)(*angles),
+                                            1 if enable else 0))
+
+    def set_extra(self, data):
+        """Raw bytes for the start of the 32-byte block sent with each frame."""
+        raw = bytes(data)
+        self._check(self._lib.eb_set_extra(self._handle(), raw, len(raw)))
+
+    def sync(self):
+        """Send the next frame. Waits for the one before, then returns at
+        once; raises if the frame before failed."""
+        self._check(self._lib.eb_sync(self._handle()))
+
+    def wait(self):
+        """Wait for the frame in flight; raises if it failed."""
+        self._check(self._lib.eb_wait(self._handle()))
+
+    # --- what the robot said ------------------------------------------------
+
+    def joints(self):
+        """The six measured joint angles (degrees), as of the last frame."""
+        out = (ctypes.c_float * JOINTS)()
+        self._check(self._lib.eb_get_joints(self._handle(), out))
+        return list(out)
+
+    def extra(self):
+        """The robot's last 32-byte status block, raw."""
+        out = ctypes.create_string_buffer(EXTRA_BYTES)
+        self._check(self._lib.eb_get_extra(self._handle(), out))
+        return out.raw
+
+    def loopback_received(self):
+        """Robot("loopback") only: the last frame and extra block it got."""
+        frame = ctypes.create_string_buffer(FRAME_BYTES)
+        extra = ctypes.create_string_buffer(EXTRA_BYTES)
+        self._check(self._lib.eb_loopback_received(self._handle(), frame, extra))
+        return frame.raw, extra.raw
+
+    # ---------------------------------------------------------------------
+
+    def _handle(self):
+        if not self._bot:
+            raise RobotError(ERR_INVALID, "the robot was closed")
+        return self._bot
+
+    def _check(self, result):
+        if result != OK:
+            words = self._lib.eb_strerror(result).decode()
+            detail = self._lib.eb_last_error(self._bot).decode(errors="replace") if self._bot else ""
+            raise RobotError(result, f"{words}: {detail}" if detail else words)
