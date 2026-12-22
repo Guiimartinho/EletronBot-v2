@@ -39,3 +39,6 @@ Thumbs.db
 /2.Firmware/modules/
 /2.Firmware/**/build/
 /2.Firmware/**/twister-out*/
+
+# KiCad boards exported in 3D (1.Hardware/kicad/tools/export_3d.py)
+/1.Hardware/kicad/3d/
