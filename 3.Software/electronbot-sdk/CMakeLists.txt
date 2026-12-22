@@ -1,5 +1,5 @@
 # ElectronBot host SDK: the library (electronbot.dll, libelectronbot.so,
-# libelectronbot.dylib) and its tests.
+# libelectronbot.dylib), the electronbot-cli tool and the tests.
 #
 #   cmake -B build
 #   cmake --build build --config Release
@@ -12,6 +12,7 @@ project(electronbot VERSION 1.0.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
 option(EB_BUILD_TESTS "The tests (ctest)" ON)
+option(EB_BUILD_CLI "The electronbot-cli tool" ON)
 option(EB_COVERAGE "Measure the tests' coverage (gcc and clang)" OFF)
 
 set(CMAKE_C_STANDARD 11)
@@ -76,11 +77,19 @@ if(MINGW)
   target_link_options(electronbot PRIVATE -static-libgcc)
 endif()
 
-# The same code as a static library: for the tests and programs that link the
-# SDK in (the target defines EB_STATIC for them).
+# The same code as a static library: for the tests, the tool and programs
+# that link the SDK in (the target defines EB_STATIC for them).
 add_library(electronbot_static STATIC ${EB_SOURCES})
 eb_library(electronbot_static PUBLIC)
 target_compile_definitions(electronbot_static PUBLIC EB_STATIC)
+
+if(EB_BUILD_CLI)
+  add_executable(electronbot-cli tools/electronbot-cli.c)
+  target_link_libraries(electronbot-cli PRIVATE electronbot_static)
+  if(MINGW)
+    target_link_options(electronbot-cli PRIVATE -static-libgcc)
+  endif()
+endif()
 
 if(EB_BUILD_TESTS)
   enable_testing()
@@ -94,6 +103,10 @@ if(EB_BUILD_TESTS)
   add_executable(test_exports tests/test_exports.c)
   target_link_libraries(test_exports PRIVATE electronbot)
   add_test(NAME exports COMMAND test_exports)
+  if(EB_BUILD_CLI)
+    add_test(NAME cli_check COMMAND electronbot-cli --robot loopback check)
+    add_test(NAME cli_pattern COMMAND electronbot-cli --robot loopback pattern 30)
+  endif()
 endif()
 
 include(GNUInstallDirs)
@@ -102,3 +115,6 @@ install(TARGETS electronbot
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES include/electronbot.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+if(EB_BUILD_CLI)
+  install(TARGETS electronbot-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
