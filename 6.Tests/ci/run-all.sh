@@ -171,12 +171,14 @@ stage_builds() {
 }
 
 stage_renode() {
-	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf
+	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf card=$WORK/card
 	rm -rf "$out" && mkdir -p "$out"
 	[ -f "$elf" ] || { echo "no head ELF: run the builds stage first"; return 1; }
+	python3 "$HEAD_APP/tests/card/make_card.py" "$card" || return 1
 	# The renode-test wrapper always puts its results in the current folder.
 	cd "$out" || return 1
-	renode-test --variable "ELF:$elf" "$HEAD_APP/tests/renode/head.robot"
+	renode-test -j 2 --variable "ELF:$elf" --variable "CARD:$card/card.img" \
+		"$HEAD_APP/tests/renode/head.robot" "$HEAD_APP/tests/renode/card.robot"
 }
 
 stage_report() {
