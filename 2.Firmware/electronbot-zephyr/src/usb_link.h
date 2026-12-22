@@ -1,13 +1,12 @@
 /*
  * USB link to the host.
  *
- * The device presents itself exactly as the original firmware did (ST's
- * CDC-ACM class, high speed through the USB3300 ULPI PHY): VID 0x1001,
- * PID 0x8023, the same strings and the same 67-byte configuration
- * descriptor, with interrupt endpoint 0x82 and bulk endpoints 0x01 (OUT) and
- * 0x81 (IN). The host SDK (USBInterface.dll over libusb-win32) claims
- * interface 0 and uses the bulk endpoints directly, so nothing changes on
- * the PC side.
+ * High speed through the USB3300 ULPI PHY, with the original firmware's VID
+ * 0x1001, PID 0x8023 and strings, and one vendor-specific interface with
+ * its bulk endpoints 0x01 (OUT) and 0x81 (IN). Windows binds WinUSB to it
+ * by itself (Microsoft OS 2.0 descriptors). The host SDK
+ * (3.Software/electronbot-sdk) and the original one (USBInterface.dll over
+ * libusb-win32) both claim interface 0 and use the two endpoints.
  */
 #ifndef ELECTRONBOT_USB_LINK_H_
 #define ELECTRONBOT_USB_LINK_H_

@@ -80,6 +80,25 @@ int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 	return ret;
 }
 
+int host_vendor_in(uint8_t request, uint16_t value, uint16_t index,
+		   uint8_t *out, size_t size, size_t *len)
+{
+	struct net_buf *buf = usbh_xfer_buf_alloc(udev, size);
+	int ret;
+
+	if (buf == NULL) {
+		return -ENOMEM;
+	}
+	/* bmRequestType 0xC0: device to host, vendor, recipient device */
+	ret = usbh_req_setup(udev, 0xC0, request, value, index, size, buf);
+	if (ret == 0) {
+		*len = MIN(buf->len, size);
+		memcpy(out, buf->data, *len);
+	}
+	usbh_xfer_buf_free(udev, buf);
+	return ret;
+}
+
 static int xfer_done(struct usb_device *const dev, struct uhc_transfer *const xfer)
 {
 	xfer_err = xfer->err;

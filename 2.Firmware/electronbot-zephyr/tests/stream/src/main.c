@@ -5,12 +5,15 @@
  * on the virtual USB bus that does what the PC SDK does.
  *
  * Expected values come from the original firmware's sources
- * (legacy_reference.h, generated at build time) or from the joint table.
+ * (legacy_reference.h, generated at build time), from the joint table, or
+ * from the USB and Microsoft OS 2.0 specifications for what this firmware
+ * does differently.
  */
 #include <math.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 #include <zephyr/usb/usb_ch9.h>
 #include <zephyr/usb/usbh.h>
@@ -113,19 +116,41 @@ static void *suite_setup(void)
 	return NULL;
 }
 
-ZTEST(head, test_01_device_descriptor_is_original)
+/* The original's packet size, IDs and strings; USB 2.01, for the BOS
+ * descriptor; the class left to the interface; release 3.00. */
+ZTEST(head, test_01_device_descriptor)
 {
-	zassert_mem_equal(&udev->dev_desc, legacy_usb_hs_device, sizeof(legacy_usb_hs_device));
+	const uint8_t *got = (const uint8_t *)&udev->dev_desc;
+
+	zassert_equal(got[0], 18);
+	zassert_equal(sys_get_le16(&got[2]), 0x0201, "bcdUSB");
+	zassert_equal(got[4], 0x00, "bDeviceClass");
+	zassert_equal(got[5], 0x00, "bDeviceSubClass");
+	zassert_equal(got[6], 0x00, "bDeviceProtocol");
+	zassert_mem_equal(&got[7], &legacy_usb_hs_device[7], 5, "packet size, VID, PID");
+	zassert_equal(sys_get_le16(&got[12]), 0x0300, "bcdDevice");
+	zassert_mem_equal(&got[14], &legacy_usb_hs_device[14], 4, "strings, configurations");
 }
 
-ZTEST(head, test_02_configuration_descriptor_is_original)
+/* One vendor-specific interface with the original's bulk endpoints, 512
+ * bytes at high speed, and the original's configuration attributes. */
+ZTEST(head, test_02_configuration_descriptor)
 {
+	static const uint8_t interface[] = {
+		9, USB_DESC_INTERFACE, 0, 0, 2, 0xFF, 0x00, 0x00, 0,
+		7, USB_DESC_ENDPOINT, EB_EP_OUT, USB_EP_TYPE_BULK, 0x00, 0x02, 0,
+		7, USB_DESC_ENDPOINT, EB_EP_IN, USB_EP_TYPE_BULK, 0x00, 0x02, 0,
+	};
 	uint8_t buf[255];
 	size_t len;
 
 	zassert_ok(host_get_descriptor(USB_DESC_CONFIGURATION, 0, 0, buf, sizeof(buf), &len));
-	zassert_equal(len, sizeof(legacy_usb_hs_config), "%u bytes", (unsigned int)len);
-	zassert_mem_equal(buf, legacy_usb_hs_config, sizeof(legacy_usb_hs_config));
+	zassert_equal(len, 9 + sizeof(interface), "%u bytes", (unsigned int)len);
+	zassert_equal(sys_get_le16(&buf[2]), len, "wTotalLength");
+	zassert_equal(buf[4], 1, "bNumInterfaces");
+	zassert_mem_equal(&buf[5], &legacy_usb_hs_config[5], 4,
+			  "configuration value and string, attributes, power");
+	zassert_mem_equal(&buf[9], interface, sizeof(interface));
 }
 
 static void check_string(uint8_t index, const char *expected)
@@ -160,7 +185,97 @@ ZTEST(head, test_03_strings_are_original)
 	}
 }
 
-ZTEST(head, test_04_lcd_init_sequence_is_original)
+static void check_utf16(const uint8_t *got, const char *expected)
+{
+	for (size_t i = 0; i <= strlen(expected); i++) {
+		zassert_equal(got[2 * i], (uint8_t)expected[i], "character %u", (unsigned int)i);
+		zassert_equal(got[2 * i + 1], 0);
+	}
+}
+
+/* The BOS descriptor: a USB 2.0 extension (no link power management) and
+ * the Microsoft OS 2.0 platform capability, which says how Windows 8.1 and
+ * later ask for the descriptor set. */
+ZTEST(head, test_04_bos_announces_microsoft_os_20_descriptors)
+{
+	/* D8DD60DF-4589-4CC7-9CD2-659D9E648A9F, in the specification's byte order */
+	static const uint8_t msos20[16] = {
+		0xDF, 0x60, 0xDD, 0xD8, 0x89, 0x45, 0xC7, 0x4C,
+		0x9C, 0xD2, 0x65, 0x9D, 0x9E, 0x64, 0x8A, 0x9F,
+	};
+	uint8_t buf[64];
+	const uint8_t *ext = &buf[5];
+	const uint8_t *platform = &buf[12];
+	size_t len;
+
+	zassert_ok(host_get_descriptor(0x0F /* BOS */, 0, 0, buf, sizeof(buf), &len));
+	zassert_equal(len, 5 + 7 + 28, "%u bytes", (unsigned int)len);
+	zassert_equal(sys_get_le16(&buf[2]), len, "wTotalLength");
+	zassert_equal(buf[4], 2, "bNumDeviceCaps");
+
+	zassert_equal(ext[0], 7);
+	zassert_equal(ext[1], 0x10, "device capability");
+	zassert_equal(ext[2], 0x02, "USB 2.0 extension");
+	zassert_equal(sys_get_le32(&ext[3]), 0, "no link power management");
+
+	zassert_equal(platform[0], 28);
+	zassert_equal(platform[1], 0x10, "device capability");
+	zassert_equal(platform[2], 0x05, "platform");
+	zassert_mem_equal(&platform[4], msos20, sizeof(msos20));
+	zassert_equal(sys_get_le32(&platform[20]), 0x06030000, "Windows 8.1 and later");
+	zassert_equal(sys_get_le16(&platform[24]), 162, "descriptor set length");
+	zassert_not_equal(platform[26], 0, "vendor code");
+	zassert_equal(platform[27], 0, "no alternate enumeration");
+}
+
+/* The descriptor set, as Windows reads it: WinUSB for the device, and the
+ * device interface GUID that programs (libusb among them) open it by. */
+ZTEST(head, test_05_microsoft_os_20_descriptor_set_asks_for_winusb)
+{
+	uint8_t bos[64];
+	uint8_t set[256];
+	uint8_t code;
+	size_t len;
+
+	zassert_ok(host_get_descriptor(0x0F, 0, 0, bos, sizeof(bos), &len));
+	code = bos[12 + 26];
+
+	/* wIndex 7: MS_OS_20_DESCRIPTOR_INDEX */
+	zassert_ok(host_vendor_in(code, 0, 7, set, sizeof(set), &len));
+	zassert_equal(len, 162, "%u bytes", (unsigned int)len);
+
+	/* Set header */
+	zassert_equal(sys_get_le16(&set[0]), 10);
+	zassert_equal(sys_get_le16(&set[2]), 0x00, "set header");
+	zassert_equal(sys_get_le32(&set[4]), 0x06030000, "Windows 8.1 and later");
+	zassert_equal(sys_get_le16(&set[8]), 162);
+
+	/* Compatible ID WINUSB, no sub-compatible ID */
+	zassert_equal(sys_get_le16(&set[10]), 20);
+	zassert_equal(sys_get_le16(&set[12]), 0x03, "compatible ID");
+	zassert_mem_equal(&set[14], "WINUSB\0\0\0\0\0\0\0\0\0\0", 16);
+
+	/* Registry property DeviceInterfaceGUIDs: a REG_MULTI_SZ with one GUID */
+	zassert_equal(sys_get_le16(&set[30]), 132);
+	zassert_equal(sys_get_le16(&set[32]), 0x04, "registry property");
+	zassert_equal(sys_get_le16(&set[34]), 7, "REG_MULTI_SZ");
+	zassert_equal(sys_get_le16(&set[36]), 42);
+	check_utf16(&set[38], "DeviceInterfaceGUIDs");
+	zassert_equal(sys_get_le16(&set[80]), 80);
+	check_utf16(&set[82], "{DF142955-4F48-4B70-8F65-8BAA37DDA6D3}");
+	zassert_equal(set[160], 0, "end of the list");
+	zassert_equal(set[161], 0, "end of the list");
+
+	/* A shorter read gives the start of the set. */
+	zassert_ok(host_vendor_in(code, 0, 7, set, 10, &len));
+	zassert_equal(len, 10);
+
+	/* Another index or code is stalled. */
+	zassert_not_ok(host_vendor_in(code, 0, 6, set, sizeof(set), &len));
+	zassert_not_ok(host_vendor_in(code + 1, 0, 7, set, sizeof(set), &len));
+}
+
+ZTEST(head, test_06_lcd_init_sequence_is_original)
 {
 	struct gc9a01_emul_state *lcd = gc9a01_emul();
 	const size_t n = ARRAY_SIZE(legacy_lcd_init);
@@ -192,7 +307,7 @@ ZTEST(head, test_04_lcd_init_sequence_is_original)
 	zassert_true(gc9a01_emul_backlight_on());
 }
 
-ZTEST(head, test_05_joints_start_at_zero)
+ZTEST(head, test_07_joints_start_at_zero)
 {
 	for (int j = 0; j < EB_JOINT_COUNT; j++) {
 		zassert_true(robot.online[j], "joint %d", j + 1);
@@ -200,7 +315,7 @@ ZTEST(head, test_05_joints_start_at_zero)
 	}
 }
 
-ZTEST(head, test_06_frames_reach_the_lcd_and_joints_follow)
+ZTEST(head, test_08_frames_reach_the_lcd_and_joints_follow)
 {
 	static const float model[6] = { 10.0f, 15.0f, 90.0f, 20.0f, 45.0f, -30.0f };
 	struct gc9a01_emul_state *lcd = gc9a01_emul();
@@ -241,7 +356,7 @@ ZTEST(head, test_06_frames_reach_the_lcd_and_joints_follow)
 	zassert_equal(st.lcd_timeouts, 0);
 }
 
-ZTEST(head, test_07_set_point_out_of_range_is_skipped)
+ZTEST(head, test_09_set_point_out_of_range_is_skipped)
 {
 	/* Head: model -15..15 maps to servo 95..70; 40 is out of range. */
 	static const float model[6] = { 40.0f, 15.0f, 90.0f, 20.0f, 45.0f, -30.0f };
@@ -263,7 +378,7 @@ ZTEST(head, test_07_set_point_out_of_range_is_skipped)
 	}
 }
 
-ZTEST(head, test_08_enable_flag_switches_motors)
+ZTEST(head, test_10_enable_flag_switches_motors)
 {
 	static const float model[6] = { 0 };
 	uint8_t extra[EB_EXTRA_BYTES];
@@ -281,7 +396,7 @@ ZTEST(head, test_08_enable_flag_switches_motors)
 	zassert_false(robot.enabled);
 }
 
-ZTEST(head, test_09_malformed_transfer_is_dropped)
+ZTEST(head, test_11_malformed_transfer_is_dropped)
 {
 	static const float model[6] = { 0 };
 	uint8_t extra[EB_EXTRA_BYTES];
@@ -305,7 +420,7 @@ ZTEST(head, test_09_malformed_transfer_is_dropped)
 	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
 }
 
-ZTEST(head, test_10_host_restart_mid_frame_resyncs)
+ZTEST(head, test_12_host_restart_mid_frame_resyncs)
 {
 	static const float model[6] = { 0 };
 	uint8_t extra[EB_EXTRA_BYTES];
@@ -329,7 +444,7 @@ ZTEST(head, test_10_host_restart_mid_frame_resyncs)
 			  "rows in place after the restart");
 }
 
-ZTEST(head, test_11_missing_servo_does_not_stop_the_stream)
+ZTEST(head, test_13_missing_servo_does_not_stop_the_stream)
 {
 	static const float model[6] = { 5.0f, 5.0f, 5.0f, 5.0f, 5.0f, 5.0f };
 	struct servo_emul_state *s = servo_emul(eb_joints[2].i2c_addr);
@@ -347,7 +462,7 @@ ZTEST(head, test_11_missing_servo_does_not_stop_the_stream)
 	zassert_true(robot.online[2]);
 }
 
-ZTEST(head, test_12_save_the_lcd_image)
+ZTEST(head, test_14_save_the_lcd_image)
 {
 	static const float model[6] = { 0 };
 	uint8_t extra[EB_EXTRA_BYTES];
