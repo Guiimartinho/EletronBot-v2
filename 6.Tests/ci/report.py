@@ -377,7 +377,8 @@ def zephyr_section(root):
     parts = ["<h2>Firmware tests (Zephyr, native_sim)</h2>",
              "<p>The firmware's own code runs against an emulated GC9A01 (SPI), "
              "emulated ServoDrive boards (I2C) and a host on a virtual USB bus "
-             "doing what the PC SDK does.</p>",
+             "that reads the descriptors as Windows does and runs the host SDK's "
+             "protocol code.</p>",
              "<table><tr><th>suite</th><th>platform</th><th>result</th><th>cases</th></tr>"
              + "".join(rows) + "</table>"]
     lines = lcov_summary(out / "summary.txt")

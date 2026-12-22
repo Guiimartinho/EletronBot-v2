@@ -1,6 +1,7 @@
 /*
  * The PC side, on Zephyr's USB host stack and the virtual USB bus: the same
- * transfers as the host SDK (ElectronBotSDK-LowLevel, SyncTask).
+ * transfers as the host SDKs (3.Software/electronbot-sdk, and the original
+ * ElectronBotSDK-LowLevel's SyncTask).
  */
 #ifndef HOST_H_
 #define HOST_H_
@@ -16,6 +17,11 @@ struct usb_device *host_wait_device(k_timeout_t timeout);
 
 int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 			uint8_t *out, size_t size, size_t *len);
+
+/* A vendor request to the device with a data stage to the host, as Windows
+ * sends for the Microsoft OS 2.0 descriptor set; a stall is an error. */
+int host_vendor_in(uint8_t request, uint16_t value, uint16_t index,
+		   uint8_t *out, size_t size, size_t *len);
 
 /* Bulk IN on 0x81 / OUT on 0x01; return the transfer's error code. */
 int host_read(uint8_t *out, size_t size, size_t *len, k_timeout_t timeout);

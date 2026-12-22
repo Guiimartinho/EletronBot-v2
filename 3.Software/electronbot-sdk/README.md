@@ -67,8 +67,8 @@ The CI does not build on macOS, so this is untested.
 
 | System | What to do, once |
 |--------|------------------|
-| Windows | Windows takes the robot with its USB serial driver (the firmware describes itself as a serial port, as the original did). Bind WinUSB to it instead with [Zadig](https://zadig.akeo.ie/): *Options > List All Devices*, pick *ElectronBot@PZH* (USB ID 1001 8023), pick *WinUSB*, *Replace Driver*. |
-| Linux | `sudo cp udev/70-electronbot.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules`, then plug the robot in again. The rule also keeps ModemManager away from it. |
+| Windows | With our firmware ([`2.Firmware/electronbot-zephyr`](../../2.Firmware/electronbot-zephyr)), nothing: it asks Windows 10 and 11 for WinUSB itself. The original firmware describes itself as a serial port, and Windows takes it with its serial driver: bind WinUSB to it instead with [Zadig](https://zadig.akeo.ie/): *Options > List All Devices*, pick *ElectronBot@PZH* (USB ID 1001 8023), pick *WinUSB*, *Replace Driver*. |
+| Linux | `sudo cp udev/70-electronbot.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules`, then plug the robot in again. With the original firmware the rule also keeps ModemManager away from it. |
 | macOS | Nothing. |
 
 When opening the robot fails, the SDK's error message says which of these is

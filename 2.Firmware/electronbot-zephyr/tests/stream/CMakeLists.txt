@@ -41,3 +41,13 @@ target_sources(app PRIVATE
   ${FW}/src/stream.c
   ${FW}/src/usb_link.c
 )
+
+# The host SDK's protocol code as the PC (sdk_link.c), so the SDK and the
+# firmware are checked against each other. Its headers stay out of the other
+# sources: the SDK and the firmware define the same names (EB_EP_OUT, ...).
+set(SDK ${FW}/../../3.Software/electronbot-sdk)
+set(SDK_SOURCES src/sdk_link.c ${SDK}/src/eb_protocol.c)
+set_source_files_properties(${SDK_SOURCES} PROPERTIES
+  INCLUDE_DIRECTORIES "${SDK}/include;${SDK}/src"
+  COMPILE_DEFINITIONS EB_STATIC)
+target_sources(app PRIVATE ${SDK_SOURCES})

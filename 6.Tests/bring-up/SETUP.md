@@ -40,21 +40,33 @@ come with the `openocd` package.
 
 ## 2. Let the PC open the robot
 
-The running firmware is USB device **1001:8023** (`ElectronBot@PZH`). Both
-firmwares describe it as a serial port, as the original did, so the system
-gives it to its serial driver. The SDK needs it instead.
+The running firmware is USB device **1001:8023** (`ElectronBot@PZH`). Our
+firmware is a plain USB device that asks Windows for the WinUSB driver
+itself. The original firmware describes itself as a serial port, so the
+system gives it to its serial driver; the SDK needs it instead.
 
 ### Windows 10 and 11
+
+**With our firmware there is nothing to do.** Plug in the robot: Windows
+installs WinUSB for it, and Device Manager lists it under *Universal Serial
+Bus devices* (as *ElectronBot@PZH* or *WinUsb Device*).
+
+If this PC met the robot before, with the original firmware or with a driver
+bound by Zadig, Windows may keep that driver. In Device Manager, right-click
+the robot (a *USB Serial Device* under *Ports (COM & LPT)*, or under
+*libusb-win32 devices*), choose *Uninstall device*, tick *Delete the driver
+software for this device* when it is offered, and plug the robot in again.
+
+**With the original firmware**, bind WinUSB to the robot once:
 
 1. Plug in the robot, with its firmware running (not the bootloader).
 2. Open [Zadig](https://zadig.akeo.ie/), then *Options > List All Devices*.
 3. Pick *ElectronBot@PZH* (USB ID 1001 8023).
 4. Pick **WinUSB** and click *Replace Driver*.
 
-Windows remembers this for the robot. A robot set up for the original SDK has
-the libusb-win32 driver: replace it with WinUSB the same way. The original
-tools (`Sample.exe`, the AutoHotkey demos) need libusb-win32; this SDK needs
-WinUSB.
+The original tools (`Sample.exe`, the AutoHotkey demos) need the
+libusb-win32 driver instead, with either firmware: bind it the same way,
+picking *libusb-win32*. This SDK needs WinUSB.
 
 ### Linux
 
@@ -64,9 +76,10 @@ sudo udevadm control --reload-rules
 ```
 
 Then plug the robot in again. The rule lets the user at the computer open
-the robot, and keeps ModemManager from probing it. The kernel's serial
-driver (`cdc_acm`) still takes the robot when it is plugged in; the SDK
-detaches it when it opens the robot.
+the robot. With our firmware no driver takes the robot. With the original
+one, the kernel's serial driver (`cdc_acm`) takes it when it is plugged in
+and the SDK detaches it when it opens the robot; the rule keeps ModemManager
+from probing it.
 
 ## 3. Check the link
 

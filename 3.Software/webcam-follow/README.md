@@ -38,7 +38,7 @@ camera -> detector every N frames + tracker in between -> body yaw (j6) + head p
 To run against the robot, follow [`6.Tests/bring-up/SETUP.md`](../../6.Tests/bring-up/SETUP.md) (Phase 0). In short:
 
 1. **The host SDK**, built once (see [its README](../electronbot-sdk/README.md#build)), or on Windows the build the CI makes. The app finds it in the SDK's build folder, in `$ELECTRONBOT_SDK`, or where `--sdk` says.
-2. **The robot given to the SDK**: WinUSB bound with Zadig on Windows; the SDK's udev rule on Linux.
+2. **The robot given to the SDK**: on Windows, nothing with our firmware (it asks for WinUSB itself), WinUSB bound with Zadig with the original one; on Linux, the SDK's udev rule.
 3. **Servos calibrated.**
 4. **A virtual-camera backend**: OBS Studio on Windows; on Linux the `v4l2loopback` module (`sudo apt install v4l2loopback-dkms`, then `sudo modprobe v4l2loopback exclusive_caps=1 card_label=ElectronBot`).
 5. **Python** of the same architecture as the SDK library (64-bit with the 64-bit library).

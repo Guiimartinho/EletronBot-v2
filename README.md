@@ -27,7 +27,7 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 |---|---|---|
 | [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five Altium boards of `legacy/1.Hardware` converted to KiCad 10 (schematic, PCB, libraries), with the conversion tools | Netlists match the Altium schematics 1:1 |
 | [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Feasibility study and MCU choice for an RTOS-capable joint board | n/a |
-| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; the host SDK is unchanged | Builds; 12 tests against an emulated LCD, servos and USB host; boots on Renode; not flashed yet |
+| [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; programs for the original robot keep working, and Windows installs its driver (WinUSB) by itself | Builds; 15 tests against an emulated LCD, servos and USB host; boots on Renode; not flashed yet |
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Phase 3: reference servo firmware on Zephyr (`nucleo_g431rb`; the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware; not on a real board yet |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | Phase 1: face-tracking virtual webcam (Python, drives the robot through the SDK DLL), with an emulator of the robot | 112 tests (99% line coverage) and a closed-loop run against the emulator; not run on the robot yet |
 | [`4.CAD-Model/`](4.CAD-Model/) | 3D-print kit: the printed parts as binary STL with English names, quantities, and the other parts to buy | 28 tests pass |
