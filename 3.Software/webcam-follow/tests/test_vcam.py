@@ -38,6 +38,7 @@ def sent(monkeypatch):
     class Camera:
         def __init__(self, width, height, fps):
             self.size = (width, height, fps)
+            self.device = "/dev/video9"
             self.closed = False
 
         def send(self, frame):
@@ -73,7 +74,9 @@ def test_without_recentering_the_frame_is_unchanged(sent):
     assert (sent[0] == frame[..., ::-1]).all()
 
 
-def test_the_app_sends_every_frame_to_the_virtual_camera(sent, any_detector):
+def test_the_app_sends_every_frame_to_the_virtual_camera(sent, any_detector, capsys):
     import main
     assert main.main(["--sim", "--frames", "4"]) == 0
     assert len(sent) == 4 and sent[0].shape == (480, 640, 3)
+    # Which device to pick in the meeting app, as the backend names it.
+    assert "select '/dev/video9'" in capsys.readouterr().out

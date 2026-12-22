@@ -3,8 +3,9 @@
 The robot camera cannot tilt mechanically (no joint moves it vertically), so
 vertical tracking is approximated by shifting the frame so the face sits
 on the output's vertical center. The shift is smoothed, and limited to a
-quarter of the height. Needs pyvirtualcam with a backend: the OBS Virtual
-Camera on Windows, v4l2loopback on Linux.
+quarter of the height. Needs pyvirtualcam with a backend: OBS Studio's
+virtual camera on Windows and macOS, a v4l2loopback device on Linux
+(sudo modprobe v4l2loopback exclusive_caps=1 card_label=ElectronBot).
 """
 import cv2
 import numpy as np
@@ -43,6 +44,8 @@ class VCam:
         self.w = width
         self.h = height
         self.cam = pyvirtualcam.Camera(width=width, height=height, fps=fps)
+        # What meeting apps list it as: "OBS Virtual Camera", or /dev/videoN.
+        self.device = getattr(self.cam, "device", "the virtual camera")
         self.recenter = Recenter() if recenter else None
 
     def push(self, step) -> bool:

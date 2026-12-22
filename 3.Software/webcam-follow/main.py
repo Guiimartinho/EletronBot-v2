@@ -195,9 +195,10 @@ def main(argv=None):
         h, w = raw.shape[:2]
         if not args.no_vcam:
             from vcam import VCam
-            outputs.append(VCam(w, h, cfg.target_fps, cfg.vertical_recenter))
-            print(f"Virtual camera started ({w}x{h} @ {cfg.target_fps}fps). "
-                  f"Select 'OBS Virtual Camera' in your meeting app.")
+            vcam = VCam(w, h, cfg.target_fps, cfg.vertical_recenter)
+            outputs.append(vcam)
+            print(f"Virtual camera started ({w}x{h} @ {cfg.target_fps}fps): "
+                  f"select '{vcam.device}' in your meeting app.")
         if args.preview:
             outputs.append(Preview())
         if args.record:
