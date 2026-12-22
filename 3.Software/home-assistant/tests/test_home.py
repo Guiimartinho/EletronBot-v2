@@ -22,6 +22,7 @@ from aiohttp import web  # noqa: E402
 from ebstudio.engine import Engine  # noqa: E402
 from ebstudio.link import PythonLink  # noqa: E402
 from ebstudio.moves import Library, Move  # noqa: E402
+from ebstudio.reflexes import REFLEXES  # noqa: E402
 from ebstudio.server import WEB, Studio  # noqa: E402
 from PIL import Image  # noqa: E402
 from small_broker import SmallBroker, matches  # noqa: E402
@@ -29,14 +30,14 @@ from small_broker import SmallBroker, matches  # noqa: E402
 import ebhome.__main__ as program  # noqa: E402
 from ebhome import words  # noqa: E402
 from ebhome.bridge import Bridge, Broker, Refused, address, forget  # noqa: E402
-from ebhome.robot import JOINTS, Robot  # noqa: E402
+from ebhome.robot import EVENTS, JOINTS, Robot  # noqa: E402
 
 ROOT = Path(program.__file__).resolve().parents[1]
 INFO = {"version": "1.0", "joints": {name: {"min": -10, "max": 90} for name in JOINTS}, "expressions": ["neutral", "happy", "asleep"],
         "moves": [{"name": "wave", "title": "Wave", "own": False}, {"name": "no", "title": "No", "own": False},
                   {"name": "wave-2", "title": "Acenar", "own": True}]}
 STATE = {"robot": {"connected": True, "emulated": True}, "motors": True, "expression": "happy", "color": None, "picture": False,
-         "move": None, "trouble": {}, "target": dict.fromkeys(JOINTS, 0.0)}
+         "move": None, "trouble": {}, "senses": None, "target": dict.fromkeys(JOINTS, 0.0)}
 CONFIG = "homeassistant/device/electronbot/config"
 
 
@@ -62,6 +63,7 @@ def test_the_words_are_the_pages():
             assert dict(re.findall(r"'?([\w-]+)'?: '([^']*)'", block)) == mine[language]
         assert set(words.ENTITIES[language]) == set(Robot(INFO, language=language).device()["components"])
         assert set(words.CONNECTED[language]) == {"usb", "emulated", "none"}
+    assert set(EVENTS) == set(REFLEXES)
 
 
 def test_the_device():
@@ -84,11 +86,12 @@ def test_what_it_shows():
     robot = Robot(INFO, language="en")
     shows = robot.shows(STATE)
     assert (shows["expression"], shows["move"], shows["motors"]) == ("Happy", "Still", "ON")
-    assert (shows["robot"], shows["trouble"]) == ("Emulated", "OFF")
+    assert (shows["robot"], shows["trouble"], shows["held"]) == ("Emulated", "OFF", "OFF")
     assert json.loads(shows["eyes"]) == {"state": "ON", "color_mode": "rgb", "brightness": 255, "color": {"r": 255, "g": 255, "b": 255}}
     shows = robot.shows({**STATE, "expression": "asleep", "color": "#804000", "motors": False, "trouble": {"head": "blocked"},
-                         "move": {"name": "wave"}, "robot": {"connected": False, "emulated": False}})
-    assert (shows["move"], shows["motors"], shows["robot"], shows["trouble"]) == ("Wave", "OFF", "No robot", "ON")
+                         "move": {"name": "wave"}, "robot": {"connected": False, "emulated": False},
+                         "senses": {"event": "picked_up", "count": 1, "held": True}})
+    assert (shows["move"], shows["motors"], shows["robot"], shows["trouble"], shows["held"]) == ("Wave", "OFF", "No robot", "ON", "ON")
     assert json.loads(shows["trouble/joints"]) == {"head": "blocked"}
     assert json.loads(shows["eyes"]) == {"state": "OFF", "color_mode": "rgb", "brightness": 128, "color": {"r": 255, "g": 128, "b": 0}}
     # A move that has no name here, such as one that another program made up.
@@ -314,6 +317,21 @@ def test_the_robot_in_a_house(home):
         house.ask(f"electronbot/{topic}", text)
     house.ask("electronbot/expression/set", "sad")
     assert until(lambda: house["electronbot/expression"] == "Triste")
+
+
+def test_what_the_robot_notices(home, broker):
+    studio, house, _ = home
+    assert until(lambda: house["electronbot/held"] == "OFF")
+    for number, (event, held) in enumerate((("wave", "OFF"), ("wave", "OFF"), ("picked_up", "ON"), ("put_down", "OFF")), 1):
+        studio.engine.notice(event)
+        assert until(lambda: house.count.get("electronbot/noticed") == number), event
+        assert json.loads(house["electronbot/noticed"]) == {"event_type": event}
+        assert until(lambda: house["electronbot/held"] == held)
+    # It is something that happened, not how the robot is: who comes later does not hear of it.
+    late = House(broker.port)
+    assert until(lambda: late["electronbot/held"] == "OFF")
+    assert "electronbot/noticed" not in late.heard
+    late.close()
 
 
 def test_a_dance_is_not_told_step_by_step(home):

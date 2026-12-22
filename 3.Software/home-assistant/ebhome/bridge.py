@@ -9,7 +9,7 @@ import threading
 import time
 from urllib.parse import quote, urlsplit
 
-from .robot import JOINTS, Robot
+from .robot import EVENTS, JOINTS, Robot
 
 DISCOVERY = "homeassistant"     # where Home Assistant looks for devices
 
@@ -74,9 +74,9 @@ class Broker:
         if not message.retain or message.topic == f"{DISCOVERY}/status":
             self.heard.put(("message", message.topic, message.payload.decode("utf-8", "replace")))
 
-    def tell(self, topic: str, message: str | bytes) -> None:
-        """The broker keeps it, for who comes later."""
-        self.client.publish(topic, message, qos=1, retain=True)
+    def tell(self, topic: str, message: str | bytes, keep: bool = True) -> None:
+        """The broker keeps it, for who comes later, unless it is something that has just happened."""
+        self.client.publish(topic, message, qos=1, retain=keep)
 
     def close(self) -> None:
         """Leave, after what was told has got there."""
@@ -105,6 +105,7 @@ class Bridge:
         self.device = ""
         self.look_at = self.info_at = 0.0
         self.pose, self.still_since, self.asked = None, 0.0, False
+        self.events: int | None = None              # how many things the robot had noticed
         self.shown, self.shown_at = None, None
 
     def step(self) -> None:
@@ -172,8 +173,14 @@ class Bridge:
         self._tell("status", "online")
         for key, message in self.robot.shows(state).items():
             self._tell(key, message)
+        self._look_at_senses(state["senses"])
         self._look_at_joints(state, now)
         self._look_at_display(state, now)
+
+    def _look_at_senses(self, senses: dict | None) -> None:
+        before, self.events = self.events, senses and senses["count"]
+        if before is not None and self.events not in (before, None) and senses["event"] in EVENTS:
+            self.broker.tell(f"{self.topic}/noticed", json.dumps({"event_type": senses["event"]}), keep=False)
 
     def _look_at_joints(self, state: dict, now: float) -> None:
         if state["target"] != self.pose:
@@ -197,7 +204,8 @@ class Bridge:
 
 def forget(broker: Broker) -> None:
     """Take the robot out of Home Assistant, and all that the broker keeps of it."""
-    for key in ("status", "message", "expression", "move", "eyes", "display", *JOINTS, "motors", "robot", "trouble", "trouble/joints"):
+    for key in ("status", "message", "expression", "move", "eyes", "display", *JOINTS, "held", "motors", "robot", "trouble",
+                "trouble/joints"):
         broker.tell(f"{broker.topic}/{key}", b"")
     broker.client.publish(f"{DISCOVERY}/device/{broker.topic}/config", b"", qos=1, retain=True).wait_for_publish(5)
 
