@@ -60,6 +60,7 @@ class App:
         self.yaw_ctl = YawController(cfg)
         self.pitch_ctl = PitchController(cfg)
         self.presence = Presence(cfg.reacquire_s)
+        self.robot_lost = False
 
     def step(self, raw, t) -> Step:
         frame = cv2.rotate(raw, cv2.ROTATE_180) if self.cfg.camera_rotated_180 else raw
@@ -77,7 +78,12 @@ class App:
             if display is not None:
                 self.robot.set_face(display)
             self.robot.set_pose(head=pitch, body=yaw, enable=True)
-            self.robot.sync()
+            if self.robot.sync():
+                self.robot_lost = False
+            elif not self.robot_lost:
+                # Once, until it answers again: the app goes on without it.
+                print(f"The robot stopped answering: {self.robot.error}")
+                self.robot_lost = True
             joints = self.robot.get_joints()
         return Step(t, frame, face, self.tracker.source, yaw, pitch, display, mood, joints)
 

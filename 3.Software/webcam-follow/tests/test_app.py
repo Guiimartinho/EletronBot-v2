@@ -172,3 +172,23 @@ def test_a_camera_without_frames(monkeypatch, capsys, any_detector):
     monkeypatch.setattr(main, "Camera", Silent)
     assert main.main(["--no-robot", "--no-vcam"]) == 1
     assert "Could not read" in capsys.readouterr().out
+
+
+def test_says_once_that_the_robot_stopped_answering(any_detector, capsys):
+    cfg = Config()
+    robot = SimRobot(fps=cfg.target_fps)
+    robot.connect()
+    cam = SimCamera(robot, fps=cfg.target_fps)
+    tracker = FaceTracker(any_detector, make_visual_tracker("none"), cfg.detect_every,
+                          cfg.max_unconfirmed)
+    app = main.App(cfg, tracker, robot, FaceRenderer(cfg, seed=0))
+    app.step(cam.read(), cam.time)
+    robot.disconnect()                  # unplugged: the app goes on without it
+    for _ in range(3):
+        app.step(cam.read(), cam.time)
+    robot.connect()                     # back
+    app.step(cam.read(), cam.time)
+    robot.disconnect()
+    app.step(cam.read(), cam.time)
+    out = capsys.readouterr().out
+    assert out.count("The robot stopped answering: not connected (emulated)") == 2
