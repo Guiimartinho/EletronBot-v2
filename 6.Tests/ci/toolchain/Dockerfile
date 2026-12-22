@@ -60,10 +60,18 @@ ENV PATH=/opt/renode:$PATH \
 RUN pip install --no-cache-dir -q \
       pytest-cov opencv-contrib-python-headless numpy pillow pyvirtualcam
 
+# The host SDK (3.Software/electronbot-sdk): libusb for its Linux build, and
+# MinGW-w64 to cross-compile its Windows DLL (C only, Win32 threads).
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      pkg-config libusb-1.0-0-dev gcc-mingw-w64-x86-64-win32 \
+ && rm -rf /var/lib/apt/lists/*
+
 # Check the tools (with a throw-away home: tools write their settings there).
 RUN export HOME=/tmp && cmake --version | head -1 && west --version && dtc --version \
  && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
- && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; cv2.TrackerCSRT.create(); cv2.CascadeClassifier(); print('opencv', cv2.__version__)"
+ && renode --version | head -1 && python3 -c "import cv2, numpy, PIL, pytest_cov; cv2.TrackerCSRT.create(); cv2.CascadeClassifier(); print('opencv', cv2.__version__)" \
+ && echo "libusb $(pkg-config --modversion libusb-1.0)" && x86_64-w64-mingw32-gcc --version | head -1
 
 # Last step: the work and report volumes start out owned by the user the
 # container runs as (a new named volume copies the image directory).
