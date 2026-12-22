@@ -16,7 +16,7 @@ LOG_MODULE_REGISTER(eb_servo, CONFIG_EB_LOG_LEVEL);
 static const struct device *const bus = DEVICE_DT_GET(DT_NODELABEL(eb_servo_i2c));
 
 /* A write and its read must not interleave with another transaction (the
- * stream and the shell both use the bus). */
+ * stream, the shell and the sensors all use the bus). */
 static K_MUTEX_DEFINE(bus_lock);
 
 int eb_servo_bus_init(void)
@@ -26,6 +26,16 @@ int eb_servo_bus_init(void)
 		return -ENODEV;
 	}
 	return 0;
+}
+
+void eb_servo_bus_lock(void)
+{
+	k_mutex_lock(&bus_lock, K_FOREVER);
+}
+
+void eb_servo_bus_unlock(void)
+{
+	k_mutex_unlock(&bus_lock);
 }
 
 int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],

@@ -11,6 +11,7 @@
 #include "display.h"
 #include "protocol.h"
 #include "robot.h"
+#include "sensors.h"
 #include "servo_bus.h"
 #include "stream.h"
 #include "usb_link.h"
@@ -33,6 +34,7 @@ int main(void)
 	}
 	(void)eb_servo_bus_init();
 	eb_robot_init(&robot);
+	eb_sensors_start();
 
 	eb_watchdog_start();
 	eb_stream_run(&robot);

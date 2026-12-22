@@ -1,7 +1,7 @@
 // The Studio's page: what the controls do, and what they show of the robot's state.
 
 import { Api } from './api.js';
-import { choose, faceName, language, moveName, t } from './i18n.js';
+import { choose, eventName, faceName, language, moveName, t } from './i18n.js';
 import { Draft, poseAt } from './moves.js';
 import { RobotView } from './scene.js';
 import { Timeline } from './timeline.js';
@@ -320,7 +320,7 @@ function showEditor() {
   if (document.activeElement !== $('title')) $('title').value = draft.title;
   $('loop').checked = draft.loop;
   $('empty').hidden = some;
-  $('play').disabled = !some || !state?.motors;
+  $('play').disabled = !state?.move && (!some || !state?.motors);
   $('save').disabled = !some || !draft.dirty;
   $('export').disabled = !some;
   $('remove').hidden = !selected;
@@ -328,6 +328,42 @@ function showEditor() {
   $('new').hidden = !some;
   const seconds = selected ? selected.t.toFixed(2).replace('.', language() === 'pt' ? ',' : '.') : '';
   $('status').textContent = selected ? t('editing', { t: seconds }) : '';
+}
+
+// ----------------------------------------------------------- what it feels
+
+const TRY = ['wave', 'left', 'right', 'clockwise', 'picked_up', 'shaken', 'put_down'];
+let events = null;          // how many things the robot had noticed
+let noticed = 0;            // until when the page says the last one
+
+function buildSenses() {
+  $('tries').replaceChildren(...TRY.map((event) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = eventName(event);
+    button.addEventListener('click', () => attempt(api.ask('notice', { event })));
+    return button;
+  }));
+}
+
+function showSenses() {
+  const { senses, reacts, robot } = state;
+  view.hold(senses?.held, senses?.accel);
+  if (senses && events !== null && senses.count !== events) {
+    noticed = performance.now() + 5000;
+    if (senses.event === 'shaken') view.shake();
+  }
+  events = senses ? senses.count : null;
+  if (changed('reacts', reacts)) $('reacts').checked = reacts;
+  if (changed('try', robot.emulated)) $('try').hidden = !robot.emulated;
+  let wrong = '';
+  if (robot.connected && !senses) wrong = 'no_senses';
+  else if (senses && !senses.gestures) wrong = 'no_gestures';
+  else if (senses && !senses.motion) wrong = 'no_motion';
+  const news = senses && performance.now() < noticed;
+  if (!changed('senses', news ? senses.event : wrong)) return;
+  $('noticed').textContent = news ? t('noticed', { what: eventName(senses.event) }) : t(wrong || 'react_help');
+  $('senses').classList.toggle('bad', !news && Boolean(wrong));
 }
 
 // ------------------------------------------------------------------ modes
@@ -454,12 +490,14 @@ function showState() {
   }
   if (changed('picture', state.picture)) $('picture-off').hidden = !state.picture;
   if (changed('move', move?.name)) {
-    for (const b of document.querySelectorAll('.moves button')) b.setAttribute('aria-pressed', String(b.dataset.move === move?.name));
+    for (const b of $('moves').children) b.setAttribute('aria-pressed', String(b.dataset.move === move?.name));
+    showEditor();
     $('play').lastElementChild.textContent = t(move ? 'stop' : 'play');
     $('play').querySelector('path').setAttribute('d', move ? 'M3 3h10v10H3z' : 'M4 2.5v11l9-5.5z');
   }
-  // Another page, or another program, may be playing something else.
+  showSenses();
   showApps();
+  // Another page, or another program, may be playing something else.
   if (move && move.name === (draft.name || draft.json().name)) timeline.playhead(move.t);
   if (changed('recording', recording == null ? null : Math.floor(recording * 10))) {
     $('record').classList.toggle('on', recording != null);
@@ -470,12 +508,7 @@ function showState() {
     $('link').className = `chip ${robot.connected ? 'on' : 'bad'}`;
     $('link-text').textContent = label;
   }
-  if (changed('here', state.here)) {
-    // Another device neither starts programs on this computer nor lets others in.
-    $('door').hidden = !state.here;
-    $('tab-modes').hidden = !state.here || !info.apps.length;
-    if ($('tab-modes').hidden) openTab('joints');
-  }
+  if (changed('here', state.here)) $('door').hidden = !state.here;        // another device does not let others in
   if (changed('door', state.door)) showDoor();
   if ($('link-menu').matches(':popover-open')) {
     $('link-detail').textContent = robot.connected ? `${robot.detail}, ${t('fps', { n: state.fps })}` : robot.error;
@@ -498,6 +531,7 @@ function build() {
   buildJoints();
   buildFaces();
   buildMoves();
+  buildSenses();
   buildApps();
   $('lanes').replaceChildren(...Object.keys(info.joints).map((joint) => {
     const what = JOINTS.flatMap(([, list]) => list).find(([name]) => name === joint)[1];
@@ -583,7 +617,6 @@ for (const tab of document.querySelectorAll('[role=tab]')) {
   tab.addEventListener('keydown', ({ key }) => {
     if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
     const other = tab.nextElementSibling ?? tab.previousElementSibling;
-    if (other.hidden) return;
     other.click();
     other.focus();
   });
@@ -600,6 +633,10 @@ $('center').addEventListener('click', () => attempt(api.ask('center')));
 $('motors').addEventListener('change', async ({ target }) => {
   await attempt(api.ask('motors', { on: target.checked }));
   delete shown.motors;
+});
+$('reacts').addEventListener('change', async ({ target }) => {
+  await attempt(api.ask('react', { on: target.checked }));
+  delete shown.reacts;
 });
 $('door-on').addEventListener('change', async ({ target }) => {
   await attempt(api.ask('door', { on: target.checked }));

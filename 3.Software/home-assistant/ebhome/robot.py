@@ -15,7 +15,10 @@ JOINTS = ("head", "body", "left_pitch", "left_roll", "right_pitch", "right_roll"
 ICONS = {"message": "mdi:message-text", "expression": "mdi:emoticon-outline", "move": "mdi:motion-play", "eyes": "mdi:eye",
          "display": "mdi:robot-happy-outline", "center": "mdi:human-handsdown", "motors": "mdi:engine", "robot": "mdi:usb",
          "head": "mdi:head", "body": "mdi:rotate-360", "left_pitch": "mdi:arm-flex-outline", "right_pitch": "mdi:arm-flex-outline",
-         "left_roll": "mdi:arrow-expand-horizontal", "right_roll": "mdi:arrow-expand-horizontal"}
+         "left_roll": "mdi:arrow-expand-horizontal", "right_roll": "mdi:arrow-expand-horizontal",
+         "noticed": "mdi:hand-wave-outline", "held": "mdi:hand-front-right-outline"}
+# What the robot notices, as the Studio names it (../../studio/ebstudio/reflexes.py).
+EVENTS = ("wave", "left", "right", "up", "down", "near", "away", "clockwise", "counterclockwise", "picked_up", "put_down", "shaken")
 # What TOPIC/do/COMMAND takes, of the Studio's API. Nothing that starts a program on the
 # computer or lets others in.
 COMMANDS = ("joints", "center", "stop", "face", "speak", "card", "clear", "play", "pause", "seek", "motors")
@@ -81,6 +84,8 @@ class Robot:
             "display": entity("display", "image", state="image_topic", takes=False, content_type="image/png"),
             **{joint: entity(joint, "number", mode="slider", step=1, unit_of_measurement="°", **self.info["joints"][joint])
                for joint in JOINTS},
+            "noticed": entity("noticed", "event", takes=False, event_types=list(EVENTS)),
+            "held": entity("held", "binary_sensor", takes=False),
             "center": entity("center", "button", state=None),
             "motors": entity("motors", "switch", entity_category="config"),
             "robot": entity("robot", "sensor", takes=False, device_class="enum", options=list(CONNECTED[self.language].values()),
@@ -111,6 +116,7 @@ class Robot:
             "move": self.moves.get(move["name"], self.still) if move else self.still,
             "eyes": json.dumps(eyes),
             "motors": "ON" if state["motors"] else "OFF",
+            "held": "ON" if (state["senses"] or {}).get("held") else "OFF",
             "robot": CONNECTED[self.language][connected],
             "trouble": "ON" if state["trouble"] else "OFF",
             "trouble/joints": json.dumps(state["trouble"]),

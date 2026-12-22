@@ -11,6 +11,7 @@ from ebstudio.engine import FPS, Engine, Picture
 from ebstudio.faces import LOOKS, Face
 from ebstudio.link import LinkError, PythonLink
 from ebstudio.moves import Library, Move
+from ebstudio.reflexes import REFLEXES
 
 REST = dict.fromkeys(joints.NAMES, 0.0)
 
@@ -357,6 +358,115 @@ def test_an_animation_keeps_its_time():
     assert len(Picture(long.getvalue()).frames) == 300          # and no more memory than that
 
 
+# --------------------------------------------------------- what it notices
+
+
+def test_it_answers_to_a_hand(bench):
+    engine = bench.engine
+    engine.set_joints({"body": 40, "right_pitch": 30})
+    before = bench.run(2.5)
+    assert before["senses"] == {"event": None, "count": 0, "held": False, "accel": [0, 0, 1], "gestures": True, "motion": True}
+    for event, joint, way, gaze in (("left", "body", 1, (-1, 0)), ("right", "body", -1, (1, 0)), ("up", "head", 1, (0, -1)),
+                                    ("down", "head", -1, (0, 1))):
+        engine.notice(event)
+        state = bench.run(0.7)
+        assert (state["senses"]["event"], state["face"], state["expression"]) == (event, "curious", "neutral")
+        assert way * (state["joints"][joint] - before["joints"][joint]) > 8, event
+        assert engine.face.look_at == gaze
+        state = bench.run(1.5)                              # and back to what it was
+        assert (state["joints"], state["face"], state["move"]) == (before["joints"], "neutral", None)
+    engine.notice("wave")
+    state = bench.run(1.6)
+    assert state["move"]["name"] == "wave" and state["face"] == "happy" and state["joints"]["right_pitch"] > 120
+    assert bench.run(3)["joints"] == before["joints"]
+
+
+def test_the_eyes_follow_a_finger_round(bench):
+    for event, way in (("clockwise", 1), ("counterclockwise", -1)):
+        bench.engine.notice(event)
+        places = [bench.run(ticks=1) and bench.engine.face.look_at for _ in range(50)]
+        top, side, bottom = (next(i for i, place in enumerate(places) if np.allclose(place, where, atol=0.01))
+                             for where in ((0, -1), (way, 0), (0, 1)))
+        assert top < side < bottom
+        assert bench.run(1)["joints"] == REST
+
+
+def test_who_uses_the_joints_comes_first(bench):
+    engine = bench.engine
+    dance = Library().get("dance")
+    engine.play(dance, loop=True)
+    engine.notice("wave")
+    state = bench.run(0.5)
+    assert state["move"]["name"] == "dance" and state["face"] == "happy"
+    engine.stop_move()
+    for _ in range(20):                                     # as a program that sends them all the time
+        engine.set_joints({"body": 10})
+        engine.notice("left")
+        assert bench.run(0.1)["move"] is None
+    bench.run(3)
+    engine.notice("left")
+    assert bench.run(0.3)["move"]["name"] == "reflex"
+    engine.set_joints({"head": 5})                          # the user, in the middle of it
+    state = bench.run(1)
+    assert state["move"] is None and state["joints"]["head"] == 5
+    engine.set_motors(False)
+    bench.run(1.5)
+    engine.notice("wave")
+    state = bench.run(0.5)
+    assert state["face"] == "happy" and state["move"] is None
+
+
+def test_in_somebodys_hands(bench):
+    engine = bench.engine
+    engine.notice("wave")
+    assert bench.run(0.6)["move"]["name"] == "wave"
+    engine.notice("picked_up")
+    state = bench.run(0.5)                                  # it stops waving: there are fingers there
+    assert state["senses"]["held"] and state["face"] == "surprised" and state["move"] is None
+    assert bench.run(1.5)["face"] == "curious"
+    engine.notice("wave")
+    state = bench.run(0.5)
+    assert state["face"] == "happy" and state["move"] is None
+    bench.run(3.5)
+    # The eyes slide to the side that is lower: the display's left, on the robot's right.
+    bench.link.senses["accel"] = [0.0, 0.8, 0.6]
+    bench.run(0.2)
+    x, y = engine.face.look_at
+    assert x == -1 and y == pytest.approx(-0.4)
+    engine.show("sad")                                      # one that was asked for stays
+    assert bench.run(0.5)["face"] == "sad"
+    engine.show("neutral")
+    engine.notice("shaken")
+    assert bench.run(0.5)["face"] == "dizzy"
+    engine.notice("put_down")
+    state = bench.run(0.5)
+    assert not state["senses"]["held"] and state["face"] == "happy"
+    assert bench.run(3)["face"] == "neutral"
+
+
+def test_when_it_does_not_answer(new_bench):
+    bench = new_bench()
+    engine = bench.engine
+    engine.reacts = False
+    for event in ("picked_up", "wave"):
+        engine.notice(event)
+        state = bench.run(0.5)
+        assert (state["senses"]["event"], state["face"], state["move"], state["reacts"]) == (event, "neutral", None, False)
+    with pytest.raises(ValueError, match="does not notice 'sneeze'"):
+        engine.notice("sneeze")
+    engine.reacts = True
+    bench.link.senses = {**bench.link.senses, "event": None, "count": 9, "held": False}      # a newer firmware's
+    assert bench.run(0.5)["face"] == "neutral"
+    robot = RealRobot()
+    robot.senses["count"] = 7                               # what happened before nobody was there to see
+    bench = new_bench(link=robot)
+    assert bench.run(0.5)["face"] == "neutral"
+    with pytest.raises(ValueError, match="only the emulated robot"):
+        bench.engine.notice("wave")
+    robot.senses = None                                     # the original firmware does not say
+    assert bench.run(0.5)["senses"] is None
+
+
 # -------------------------------------------------------------------- link
 
 
@@ -394,6 +504,12 @@ def test_with_the_sdk():
         robot.bot.health = lambda: {"blocked": [3], "missing": [1, 6], "parked": False}
         engine.tick(now[0])
         assert engine.state()["trouble"] == {"left_pitch": "blocked", "head": "missing", "body": "missing"}
+        engine.notice("picked_up")
+        for _ in range(3):
+            engine.tick(now[0])
+            now[0] += 1 / FPS
+        assert engine.state()["senses"]["event"] == "picked_up" and engine.state()["senses"]["held"]
+        assert set(REFLEXES) == set(link._binding().EVENTS[1:])
         robot.bot.health = lambda: None         # the original firmware
         engine.tick(now[0])
         assert engine.state()["trouble"] == {}

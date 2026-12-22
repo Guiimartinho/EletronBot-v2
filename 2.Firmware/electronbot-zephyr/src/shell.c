@@ -2,6 +2,7 @@
  * Bring-up shell on the debug UART (USART1, 115200).
  *
  *   eb status                          stream counters and the joints
+ *   eb senses                          what the gesture and motion sensors say
  *   eb servo get <joint>               angle the servo reports
  *   eb servo set <joint> <degrees>     servo set-point, in the servo's units
  *   eb servo enable <joint> <0|1>      motor on/off
@@ -25,6 +26,7 @@
 #include "display.h"
 #include "joints.h"
 #include "protocol.h"
+#include "sensors.h"
 #include "servo_bus.h"
 #include "stream.h"
 #include "watchdog.h"
@@ -71,6 +73,35 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	}
 	return 0;
 }
+
+#ifdef CONFIG_EB_SENSES
+static const char *const event_names[EB_EVENTS] = {
+	"nothing", "up", "down", "left", "right", "near", "away", "clockwise", "counterclockwise",
+	"wave", "picked up", "put down", "shaken",
+};
+
+static int cmd_senses(const struct shell *sh, size_t argc, char **argv)
+{
+	struct eb_sensors_view v;
+	const struct eb_senses *s = &v.senses;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	eb_sensors_get(&v);
+	shell_print(sh, "gesture sensor: %s, motion sensor: %s", v.gestures ? "ok" : "no answer",
+		    v.motion ? "ok" : "no answer");
+	shell_print(sh, "last event: %s (number %u)%s", event_names[s->event], s->count,
+		    s->held ? ", in somebody's hands" : "");
+	if (v.motion) {
+		shell_print(sh, "acceleration %.2f forwards, %.2f left, %.2f up (g)",
+			    (double)v.accel[0], (double)v.accel[1], (double)v.accel[2]);
+		shell_print(sh, "rates %.1f, %.1f, %.1f; restless %.2f, leaning %.1f (degrees/s), "
+			    "jolt %.3f g", (double)v.rate[0], (double)v.rate[1], (double)v.rate[2],
+			    (double)s->restless, (double)s->swing, (double)s->jolt);
+	}
+	return 0;
+}
+#endif
 
 static int cmd_watchdog(const struct shell *sh, size_t argc, char **argv)
 {
@@ -234,6 +265,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_lcd_cmds,
 
 SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_CMD(status, NULL, "Stream counters and joints", cmd_status),
+	SHELL_COND_CMD(CONFIG_EB_SENSES, senses, NULL, "The gesture and motion sensors", cmd_senses),
 	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
 	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",

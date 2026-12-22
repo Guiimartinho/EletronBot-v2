@@ -8,7 +8,7 @@
 # Windows: Visual Studio 2019 or later, or MinGW-w64; libusb is built here
 # from its pinned source. Linux: gcc or clang and libusb-1.0-0-dev.
 cmake_minimum_required(VERSION 3.20)
-project(electronbot VERSION 1.1.0 LANGUAGES C)
+project(electronbot VERSION 1.2.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
 option(EB_BUILD_TESTS "The tests (ctest)" ON)
@@ -106,6 +106,9 @@ if(EB_BUILD_TESTS)
   if(EB_BUILD_CLI)
     add_test(NAME cli_check COMMAND electronbot-cli --robot loopback check)
     add_test(NAME cli_pattern COMMAND electronbot-cli --robot loopback pattern 30)
+    add_test(NAME cli_senses COMMAND electronbot-cli --robot loopback senses 2)
+    set_tests_properties(cli_senses PROPERTIES PASS_REGULAR_EXPRESSION
+      "standing still.*wave.*picked up.*in somebody's hands.*put down")
   endif()
 endif()
 

@@ -2,7 +2,7 @@
 
 [Home Assistant](https://www.home-assistant.io) sees the robot as one more device of the house, and automations can use
 it: it says that the laundry is done, celebrates when somebody arrives, and goes to sleep when
-the lights go out. It runs on Windows 10/11 and Linux.
+the lights go out. And a wave at the robot can turn on a lamp. It runs on Windows 10/11 and Linux.
 
 ![The robot's page in Home Assistant: sliders for its joints, its expression, its eyes as a light, a move, and the picture of its display](home-assistant.png)
 
@@ -41,11 +41,28 @@ python 3.Software/home-assistant/home.py --broker 192.168.0.10 --user robot
 | `image.electronbot_display` | What is on its display |
 | `number.electronbot_head`, `_body`, `_left_pitch`, `_left_roll`, `_right_pitch`, `_right_roll` | Its joints, in degrees |
 | `button.electronbot_center`, `switch.electronbot_motors` | All the joints to the middle; the motors |
+| `event.electronbot_noticed` | What it [noticed](../../2.Firmware/electronbot-zephyr/README.md#what-it-notices): `wave`, `left`, `right`, `up`, `down`, `near`, `away`, `clockwise`, `counterclockwise`, `picked_up`, `put_down`, `shaken` |
+| `binary_sensor.electronbot_held` | Whether somebody has it in their hands |
 | `sensor.electronbot_robot`, `binary_sensor.electronbot_trouble` | How it is connected; whether a joint is blocked |
 
-An example, for `automations.yaml`:
+Two examples, for `automations.yaml`:
 
 ```yaml
+- alias: A wave at the robot turns the lamp on or off
+  triggers:
+    - trigger: state
+      entity_id: event.electronbot_noticed
+      not_from: unavailable
+  conditions:
+    - condition: state
+      entity_id: event.electronbot_noticed
+      attribute: event_type
+      state: wave
+  actions:
+    - action: light.toggle
+      target:
+        entity_id: light.desk
+
 - alias: The laundry is done
   triggers:
     - trigger: state
@@ -106,7 +123,8 @@ For other programs that use MQTT, such as Node-RED or openHAB:
 | Topic | |
 |---|---|
 | `electronbot/status` | `online` or `offline`, also when the computer goes off without a word |
-| `electronbot/KEY` | How it is: `expression`, `move`, `eyes` (JSON), `display` (a PNG), `motors`, `robot`, `trouble`, and each joint |
+| `electronbot/KEY` | How it is: `expression`, `move`, `eyes` (JSON), `display` (a PNG), `motors`, `robot`, `trouble`, `held`, and each joint |
+| `electronbot/noticed` | `{"event_type": "wave"}`, when it happens |
 | `electronbot/KEY/set` | The same, to change it, and `message` and `center`. An expression or a move can also have its name in the API, such as `happy` |
 | `electronbot/do/COMMAND` | A command of the [Studio's API](../studio/README.md#api), with its arguments in JSON: `joints`, `center`, `stop`, `face`, `speak`, `card`, `clear`, `play`, `pause`, `seek`, `motors` |
 

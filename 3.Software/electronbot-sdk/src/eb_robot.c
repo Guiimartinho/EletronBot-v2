@@ -348,6 +348,49 @@ int eb_get_health(eb_robot *bot, int *blocked, int *missing, int *parked)
 	return r;
 }
 
+int eb_get_senses(eb_robot *bot, int *event, int *count, int *held, float accel[3], int *sensors)
+{
+	int r = EB_ERR_NOT_SUPPORTED;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (bot->status[EB_EXTRA_MARK_AT] == EB_EXTRA_MARK) {
+		uint8_t missing = bot->status[EB_STATUS_MISSING_AT];
+
+		if (event != NULL) {
+			*event = bot->status[EB_STATUS_EVENT_AT] & 0x0F;
+		}
+		if (count != NULL) {
+			*count = bot->status[EB_STATUS_EVENT_AT] >> 4;
+		}
+		if (held != NULL) {
+			*held = (bot->status[EB_STATUS_FLAGS_AT] & EB_STATUS_HELD) != 0;
+		}
+		for (int i = 0; accel != NULL && i < 3; i++) {
+			accel[i] = (int8_t)bot->status[EB_STATUS_ACCEL_AT + i] / 64.0f;
+		}
+		if (sensors != NULL) {
+			*sensors = (missing & EB_STATUS_NO_GESTURES ? 0 : EB_SENSOR_GESTURES) |
+				   (missing & EB_STATUS_NO_MOTION ? 0 : EB_SENSOR_MOTION);
+		}
+		r = EB_OK;
+	}
+	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
+const char *eb_event_name(int event)
+{
+	static const char *const names[] = {
+		"", "up", "down", "left", "right", "near", "away", "clockwise",
+		"counterclockwise", "wave", "picked_up", "put_down", "shaken",
+	};
+
+	return event >= 0 && event < (int)(sizeof(names) / sizeof(names[0])) ? names[event] : "";
+}
+
 int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len)
 {
 	if (bot == NULL || (data == NULL && len > 0) || len > EB_EXTRA_BYTES) {
@@ -423,6 +466,11 @@ uint32_t eb_frames(const eb_robot *bot)
 	return bot != NULL ? bot->frames : 0;
 }
 
+static int is_loopback(const eb_robot *bot)
+{
+	return bot->open && bot->t.name != NULL && strcmp(bot->t.name, "loopback") == 0;
+}
+
 int eb_loopback_received(eb_robot *bot, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES])
 {
 	int r;
@@ -431,10 +479,22 @@ int eb_loopback_received(eb_robot *bot, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYT
 		return EB_ERR_INVALID;
 	}
 	eb_mutex_lock(&bot->lock);
-	if (!bot->open || bot->t.name == NULL || strcmp(bot->t.name, "loopback") != 0) {
-		r = EB_ERR_INVALID;
-	} else {
-		r = eb_loopback_peek(bot->t.ctx, rgb, extra, NULL);
+	r = is_loopback(bot) ? eb_loopback_peek(bot->t.ctx, rgb, extra, NULL) : EB_ERR_INVALID;
+	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
+int eb_loopback_notice(eb_robot *bot, int event)
+{
+	int r = EB_ERR_INVALID;
+
+	if (bot == NULL || event <= EB_EVENT_NONE || event > EB_EVENT_SHAKEN) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (is_loopback(bot)) {
+		eb_loopback_sense(bot->t.ctx, event);
+		r = EB_OK;
 	}
 	eb_mutex_unlock(&bot->lock);
 	return r;

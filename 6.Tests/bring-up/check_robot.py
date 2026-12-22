@@ -105,6 +105,12 @@ def check_robot(where, library):
         missing = health["missing"] if health else []
         for number, (name, angle) in enumerate(zip(JOINTS, bot.joints()), 1):
             print(f"         {name:20s} " + ("no answer from its servo" if number in missing else f"{angle:7.1f} deg"))
+        senses = bot.senses() or {}
+        for name, key in (("gesture", "gestures"), ("motion", "motion")):
+            if senses.get(key):
+                ok(f"its {name} sensor answers")
+            elif senses:            # the robot does without it
+                print(f"  [warn] its {name} sensor does not answer: check the cable to the board in its chest")
         if missing:
             return fail(f"{len(missing)} of {electronbot.JOINTS} servos do not answer",
                         "Check their cables and power, and that each has its own ID\n"

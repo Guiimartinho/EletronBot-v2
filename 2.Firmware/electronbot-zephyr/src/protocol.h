@@ -24,8 +24,16 @@
  *     host -> device   byte[26]     = how long to hold the pose with no frames coming,
  *                                     in tenths of a second; 0: for ever
  *     device -> host   byte[26]     = bits 0..5: the joint is blocked and gave way;
- *                                     bit 6: at rest, because the host went quiet
- *                      byte[27]     = bits 0..5: the joint's servo does not answer
+ *                                     bit 6: at rest, because the host went quiet;
+ *                                     bit 7: somebody has the robot in their hands
+ *                      byte[27]     = bits 0..5: the joint's servo does not answer;
+ *                                     bit 6: nor the gesture sensor; bit 7: nor the
+ *                                     motion sensor
+ *                      byte[28]     = bits 0..3: the last thing it noticed (enum eb_event,
+ *                                     senses.h); bits 4..7: one more with each, so the
+ *                                     host sees every one
+ *                      byte[29..31] = the acceleration forwards, to its left and up,
+ *                                     int8 in 1/64 g. Standing still: 0, 0, 64
  */
 #ifndef ELECTRONBOT_PROTOCOL_H_
 #define ELECTRONBOT_PROTOCOL_H_
@@ -73,7 +81,12 @@
 #define EB_EXTRA_HOLD_OFF     26  /* host -> device */
 #define EB_STATUS_FLAGS_OFF   26  /* device -> host */
 #define EB_STATUS_PARKED      0x40
+#define EB_STATUS_HELD        0x80
 #define EB_STATUS_MISSING_OFF 27
+#define EB_STATUS_NO_GESTURES 0x40
+#define EB_STATUS_NO_MOTION   0x80
+#define EB_STATUS_EVENT_OFF   28
+#define EB_STATUS_ACCEL_OFF   29
 
 /* Decoded extra-data block. */
 struct eb_extra_data {

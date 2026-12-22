@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define EB_VERSION "1.1.0"
+#define EB_VERSION "1.2.0"
 
 /* Open a transport. On failure `err` (`errlen` bytes) says why, in words. */
 int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, size_t errlen);
@@ -23,6 +23,9 @@ int eb_loopback_open(struct eb_transport *t, char *err, size_t errlen);
 /* The emulated robot's last whole frame and extra block, and how many
  * frames it took; for a "loopback" transport only. */
 int eb_loopback_peek(void *ctx, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES], uint32_t *frames);
+
+/* And have it notice something. */
+void eb_loopback_sense(void *ctx, int event);
 
 /* Connect `bot` to an open transport (the tests' own ones too); the robot
  * closes it on eb_disconnect(). */

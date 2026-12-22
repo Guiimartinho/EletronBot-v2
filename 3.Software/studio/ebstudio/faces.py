@@ -61,7 +61,7 @@ class Look:
     eyes: tuple[Eye, Eye]
     color: tuple[float, float, float] = WHITE
     heart: float = 0.0       # 1: the eyes are hearts
-    extra: str = ""          # "tear", "dots" or "zzz"
+    extra: str = ""          # "tear", "dots", "zzz" or "spiral"
     blinks: bool = True
     gaze: float = 1.0        # how much the eyes follow what the robot looks at
 
@@ -87,6 +87,7 @@ LOOKS = {
     "listening": Look(pair(y=-4, w=41, h=43)),
     "suspicious": Look(pair(y=4, w=42, h=30, top=20, top_tilt=6, low=16), gaze=1.0),
     "tired": Look(pair(y=12, h=32, top=30, top_tilt=-9), gaze=0.5),
+    "dizzy": Look(pair(w=43, h=43), extra="spiral", blinks=False, gaze=0.0),
 }
 NAMES = tuple(LOOKS)
 
@@ -283,6 +284,8 @@ class Face:
             return 0.0, 3.0 * math.sin(turn * 0.28), 1.0
         if self.name == "thinking":
             return 7 * math.sin(turn * 0.25), 0.0, 1.0
+        if self.name == "dizzy":
+            return 6 * math.sin(turn * 0.6), 4 * math.sin(turn * 1.2), 1.0
         return 0.0, 0.8 * math.sin(turn * 0.25), 1.0
 
     def render(self, now: float) -> np.ndarray:
@@ -303,7 +306,9 @@ class Face:
             canvas.shape(*self._eye(eye, side, opening, dx, dy, stretch, heart), color)
         extra = getattr(self, f"_{look.extra}", None) if look.extra else None
         if extra is not None:
-            extra(canvas, now - self.since, color, eyes)
+            centres = [(SIZE / 2 + side * HOME_X + eye.x + self.gaze[0] * GAZE_X + dx, HOME_Y + eye.y + self.gaze[1] * GAZE_Y + dy)
+                       for eye, side in zip(eyes, (-1, 1))]
+            extra(canvas, now - self.since, color, centres)
         return canvas.image()
 
     def _eye(self, eye: Eye, side: int, opening, dx, dy, stretch, heart):
@@ -326,7 +331,7 @@ class Face:
 
     # ------------------------------------------------- what else there is
 
-    def _tear(self, canvas: Canvas, t: float, color, eyes) -> None:
+    def _tear(self, canvas: Canvas, t: float, color, centres) -> None:
         """A tear runs down from the right eye every three seconds."""
         u = (t % 3.2) / 1.5
         if t < 0.8 or u >= 1:
@@ -340,7 +345,7 @@ class Face:
 
         canvas.shape((x - r - 3, y - 3 * r - 3, x + r + 3, y + r + 3), drop, (120, 190, 255), min(1.0, 5 * (1 - u)))
 
-    def _dots(self, canvas: Canvas, t: float, color, eyes) -> None:
+    def _dots(self, canvas: Canvas, t: float, color, centres) -> None:
         """Three dots, one after another."""
         for i in range(3):
             up = max(0.0, math.sin(2 * math.pi * (t * 0.9 - i * 0.16)))
@@ -348,7 +353,18 @@ class Face:
             canvas.shape((x - 10, y - 10, x + 10, y + 10), lambda px, py: np.hypot(px - x, py - y) - r,
                          color, min(1.0, t / 0.4) * (0.45 + 0.55 * up))
 
-    def _zzz(self, canvas: Canvas, t: float, color, eyes) -> None:
+    def _spiral(self, canvas: Canvas, t: float, color, centres) -> None:
+        """A black spiral turns in each eye, one the mirror of the other."""
+        r, step, half = 37.0, 15.0, 3.3             # its size, from one turn to the next, and half its line
+        for (cx, cy), side in zip(centres, (-1, 1)):
+            def line(px, py):
+                out = np.hypot(px - cx, py - cy)
+                turns = out / step - side * np.arctan2(py - cy, px - cx) / math.tau - 1.1 * t
+                return np.maximum(np.abs((turns % 1.0) - 0.5) * step - half, out - r)
+
+            canvas.shape((cx - r, cy - r, cx + r, cy + r), line, (0, 0, 0), min(1.0, t / 0.35))
+
+    def _zzz(self, canvas: Canvas, t: float, color, centres) -> None:
         """Three letters z float up to the right."""
         for i in range(3):
             u = (t * 0.33 - i / 3) % 1.0

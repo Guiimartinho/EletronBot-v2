@@ -15,25 +15,26 @@ from PIL import Image
 
 from ebstudio import __main__ as program
 from ebstudio import door as doors
-from ebstudio.apps import APPS
+from ebstudio.apps import APPS, Apps
 from ebstudio.door import Door
 from ebstudio.engine import Engine
 from ebstudio.faces import LOOKS
 from ebstudio.link import PythonLink
 from ebstudio.moves import Library
+from ebstudio.reflexes import REFLEXES
 from ebstudio.server import WEB, Studio
 
 NOD = {"title": "Nod", "keys": [{"t": 0, "joints": {"head": 0}}, {"t": 0.4, "joints": {"head": 10}},
                                 {"t": 0.8, "joints": {"head": 0}}]}
 
 
-def serve(test, tmp_path, key=None):
+def serve(test, tmp_path, key=None, apps=None):
     """Run the coroutine test(client, studio) against a Studio with a running engine, open to
     other devices if it has a `key`."""
     async def run():
         door = Door(0, key)
         door.url = f"http://192.0.2.7:8023/?key={key}" if key else ""
-        studio = Studio(Engine("loopback", opener=lambda where, library: PythonLink()), Library(tmp_path / "moves"), door)
+        studio = Studio(Engine("loopback", opener=lambda where, library: PythonLink()), Library(tmp_path / "moves"), door, apps)
         async with TestClient(TestServer(studio.app())) as client:
             studio.engine.start()
             try:
@@ -97,7 +98,7 @@ def test_the_pages_words():
     asked = set(re.findall(r'data-i18n(?:-label|-placeholder)?="(\w+)"', html)) | set(re.findall(r"\bt\('(\w+)'", script))
     assert len(asked) > 40 and asked <= keys[0]
     assert set(LOOKS) <= keys[0]
-    assert {m.name for m, own in Library().all()} <= keys[0]
+    assert {m.name for m, own in Library().all()} | set(REFLEXES) <= keys[0]
     ids = set(re.findall(r'id="([\w-]+)"', html))
     assert set(re.findall(r"\$\('([\w-]+)'\)", script)) <= ids
     for app in APPS.values():
@@ -131,6 +132,26 @@ def test_commands_over_http(tmp_path):
     serve(test, tmp_path)
 
 
+def test_reacting_is_a_choice_that_is_kept(tmp_path):
+    settings = tmp_path / "modes.conf"
+
+    async def test(client, studio):
+        assert (await (await client.get("/api/state")).json())["reacts"]
+        assert (await client.post("/api/notice", json={"event": "wave"})).status == 200
+        await asyncio.sleep(0.4)
+        state = await (await client.get("/api/state")).json()
+        assert state["senses"]["event"] == "wave" and state["senses"]["count"] == 1 and state["face"] == "happy"
+        for body in ({}, {"on": "yes"}):
+            assert (await client.post("/api/react", json=body)).status == 400
+        assert (await client.post("/api/react", json={"on": False})).status == 200
+        assert not (await (await client.get("/api/state")).json())["reacts"]
+        for on in (False, True):
+            again = Studio(Engine("loopback"), studio.library, apps=Apps(tmp_path, settings))
+            assert again.engine.reacts is on
+            again._react({"on": True})
+    serve(test, tmp_path, apps=Apps(tmp_path, settings))
+
+
 def test_what_is_wrong(tmp_path):
     async def test(client, studio):
         for method, path, body, status, words in (
@@ -144,6 +165,7 @@ def test_what_is_wrong(tmp_path):
                 ("POST", "card", {}, 400, "a card has a `text`"),
                 ("POST", "card", {"icon": "unicorn"}, 400, "no icon 'unicorn'"),
                 ("POST", "robot", {"where": "moon"}, 400, "no such robot"),
+                ("POST", "notice", {"event": "sneeze"}, 400, "it does not notice 'sneeze'"),
                 ("POST", "explode", {}, 400, "no command 'explode'"),
                 ("GET", "moves/nothing", None, 400, "no move 'nothing'"),
                 ("GET", "expressions/bored.png", None, 404, "no expression"),

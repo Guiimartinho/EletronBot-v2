@@ -45,7 +45,11 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
   or the expression.
 - **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
   move its arms by hand: the Studio records what the joints measure.
-- **Modes** turn on programs that make the robot do more, each in its own folder:
+- **React to you**, in *Modes*: the robot looks to where your hand goes, waves back, and feels it
+  when you lift it, shake it or put it down. Its joints answer only when nobody else is using
+  them, and not in your hands. It needs [this project's firmware](../../2.Firmware/electronbot-zephyr/README.md#what-it-notices);
+  with the emulated robot, buttons do as the hand does.
+- The other **modes** turn on programs that make the robot do more, each in its own folder:
   [*Imitate you*](../mimic/), the [*Voice assistant*](../voice-assistant/), [*React to the computer*](../pc-events/) and
   [*Home Assistant*](../home-assistant/). They use the API below, like any other program.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
@@ -58,8 +62,8 @@ at it, on the same Wi-Fi network: the same page opens there, and a finger moves 
 
 - The code has the Studio's address and a key: whoever has them moves the robot. Turning it off
   puts everyone out, and the next code has another key.
-- Other devices do all that this page does, except turning the modes on, because some use the
-  camera or the microphone, and letting others in.
+- Other devices do all that this page does, except turning on the modes that are programs, because
+  some use the camera or the microphone, and letting others in.
 - Windows may ask whether Python can use the network: allow it on private networks.
 - The connection is not encrypted. Use it on a network that you trust.
 
@@ -93,6 +97,8 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 | `pause`, `seek` | `{"on": true}`, `{"t": 1.2}` | Of the move being played |
 | `record` | `{"on": true}`, then `{"on": false, "title": "Mine"}` | The second one answers with the move |
 | `motors` | `{"on": true}` | |
+| `react` | `{"on": true}` | Whether it answers by itself to what it notices. The Studio remembers it |
+| `notice` | `{"event": "wave"}` | Have the emulated robot notice something: `up`, `down`, `left`, `right`, `near`, `away`, `clockwise`, `counterclockwise`, `wave`, `picked_up`, `put_down`, `shaken` |
 | `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off. Only from this computer |
 | `door` | `{"on": true}` | Let other devices in, or not. Only from this computer; the address is in the state, in `door` |
 | `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
@@ -104,7 +110,9 @@ curl -X POST http://127.0.0.1:8023/api/play -d '{"name": "wave"}'
 curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
 ```
 
-- `GET /api/state` has the joints (and what is wrong with them, in `trouble`), the expression, the move and the connection; `GET /api/face.png`,
+- `GET /api/state` has the joints (and what is wrong with them, in `trouble`), the expression, the move, the connection, and
+  what the robot noticed, in `senses`: the last `event`, a `count` that changes with each, whether it is `held` in somebody's
+  hands, and its `accel`eration (forwards, to its left, up, in g). `GET /api/face.png` is
   what is on the display; `GET /api/info`, the joints, the expressions and the moves there are.
 - `GET`, `PUT` and `DELETE /api/moves/NAME` read, save and delete a move.
 - The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
@@ -140,7 +148,8 @@ where it was.
 |---|---|
 | `ebstudio/engine.py` | Runs the robot, 30 times a second: joints, face, moves, recording |
 | `ebstudio/joints.py` | The joints' ranges and speeds, and the rule for raised arms |
-| `ebstudio/faces.py` | Draws the eyes: 17 expressions, from numbers, after the original ones by [oooooohmygosh](https://space.bilibili.com/38053181) |
+| `ebstudio/reflexes.py` | What the robot does by itself when it notices something |
+| `ebstudio/faces.py` | Draws the eyes: 18 expressions, from numbers, after the original ones by [oooooohmygosh](https://space.bilibili.com/38053181) |
 | `ebstudio/cards.py` | Icons and words for the round display |
 | `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
 | `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |

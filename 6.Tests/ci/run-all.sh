@@ -3,7 +3,8 @@
 #
 #   run-all.sh [STAGE...]
 #
-# Stages, in order (default: all of them):
+# Stages (default: all of them). Those that do not need each other run at the
+# same time, in three lanes, each on its own share of the processors:
 #   workspace  Zephyr workspace in /work/ws from 2.Firmware/electronbot-zephyr/west.yml
 #   sdk        the host SDK: Linux build with its tests and coverage, and the
 #              Windows DLL cross-compiled with MinGW-w64
@@ -14,6 +15,9 @@
 #   builds     firmware for the real boards, with memory use
 #   renode     the head firmware's ELF booted on an emulated STM32F405 (Renode)
 #   report     /reports/index.html from all of the above
+#
+# The lanes: sdk, python and webcam; zephyr; builds and renode. The workspace
+# comes before them, and the report after.
 #
 # Results go to /reports (served by the container); each stage also writes
 # /reports/status/STAGE (pass/fail and duration) and /reports/logs/STAGE.log.
@@ -30,8 +34,15 @@ WEBCAM_APP=$REPO/3.Software/webcam-follow
 SDK=$REPO/3.Software/electronbot-sdk
 
 ALL=(workspace sdk python webcam zephyr builds renode report)
+LANES=("sdk python webcam" "zephyr" "builds renode")
 STAGES=("$@")
 [ ${#STAGES[@]} -eq 0 ] && STAGES=("${ALL[@]}")
+for stage in "${STAGES[@]}"; do
+	if [[ " ${ALL[*]} " != *" $stage "* ]]; then
+		echo "unknown stage: $stage (stages: ${ALL[*]})" >&2
+		exit 2
+	fi
+done
 
 mkdir -p "$REPORTS/status" "$REPORTS/logs" "$WORK"
 export COVERAGE_FILE=$WORK/.coverage
@@ -117,7 +128,7 @@ stage_zephyr() {
 	local out=$REPORTS/zephyr tw=$WORK/twister-out
 	rm -rf "$out" && mkdir -p "$out"
 	cd "$WS" || return 1
-	west twister -T "$REPO/2.Firmware" -p native_sim -O "$tw" --clobber-output \
+	west twister -T "$REPO/2.Firmware" -p native_sim -O "$tw" --clobber-output -j "$(nproc)" \
 		--coverage --coverage-tool lcov --coverage-basedir "$REPO" \
 		--inline-logs -v
 	local rc=$?
@@ -172,21 +183,82 @@ stage_report() {
 	python3 "$REPO/6.Tests/ci/report.py" index "$REPORTS"
 }
 
+# Run stages one after another; 1 if any of them fails. With `whole`, each one's
+# output is shown in one piece when it ends, because other lanes have theirs.
+run_stages() { # whole|live STAGE...
+	local how=$1 failed=0 stage start rc result
+	shift
+	for stage in "$@"; do
+		local log=$REPORTS/logs/$stage.log
+		start=$(date +%s)
+		if [ "$how" = whole ]; then
+			( "stage_$stage" ) > "$log" 2>&1
+			rc=$?
+		else
+			printf '\n===== %s\n' "$stage"
+			( "stage_$stage" ) 2>&1 | tee "$log"
+			rc=${PIPESTATUS[0]}
+		fi
+		result=pass
+		[ $rc -eq 0 ] || { result=fail; failed=1; }
+		printf '%s %s %s\n' "$result" "$(( $(date +%s) - start ))" "$(date -Iseconds)" \
+			> "$REPORTS/status/$stage"
+		(
+			flock 9
+			[ "$how" = whole ] && { printf '\n===== %s\n' "$stage"; cat "$log"; }
+			printf '===== %s: %s\n' "$stage" "$result"
+		) 9> "$WORK/.console"
+	done
+	return $failed
+}
+
+# The processors this container may use at the same time: those it sees, or its
+# limit if that is lower.
+processors() {
+	local n quota period
+	n=$(nproc)
+	if read -r quota period < /sys/fs/cgroup/cpu.max 2>/dev/null && [ "$quota" != max ]; then
+		quota=$(( quota / period ))
+		[ "$quota" -lt "$n" ] && n=$(( quota > 0 ? quota : 1 ))
+	fi
+	echo "$n"
+}
+
+# The stages asked for, of those given, in the given order.
+asked() {
+	local stage
+	for stage in "$@"; do
+		[[ " ${STAGES[*]} " == *" $stage "* ]] && printf '%s ' "$stage"
+	done
+}
+
 echo "${EB_REVISION:-unknown}" > "$REPORTS/status/revision"
 overall=0
-for stage in "${STAGES[@]}"; do
-	if ! declare -f "stage_$stage" >/dev/null; then
-		echo "unknown stage: $stage (stages: ${ALL[*]})" >&2
-		exit 2
-	fi
-	printf '\n===== %s\n' "$stage"
-	start=$(date +%s)
-	( "stage_$stage" ) 2>&1 | tee "$REPORTS/logs/$stage.log"
-	rc=${PIPESTATUS[0]}
-	result=pass
-	[ $rc -eq 0 ] || { result=fail; overall=1; }
-	printf '%s %s %s\n' "$result" "$(( $(date +%s) - start ))" "$(date -Iseconds)" \
-		> "$REPORTS/status/$stage"
-	printf '===== %s: %s\n' "$stage" "$result"
+run_stages live $(asked workspace) || overall=1
+
+lanes=()
+for lane in "${LANES[@]}"; do
+	wanted=$(asked $lane)
+	[ -n "$wanted" ] && lanes+=("$wanted")
 done
+share=$(( ${#lanes[@]} > 0 ? $(processors) / ${#lanes[@]} : 0 ))
+if [ ${#lanes[@]} -lt 2 ] || [ $share -lt 2 ]; then
+	run_stages live ${lanes[*]} || overall=1
+else
+	# Each lane on processors of its own: the builds, which take all they can get,
+	# neither slow down the tests that measure time nor use up the container's limit.
+	mapfile -t cpus < <(python3 -c 'import os; print(*sorted(os.sched_getaffinity(0)), sep="\n")')
+	running=()
+	for i in "${!lanes[@]}"; do
+		mine=$(IFS=,; echo "${cpus[*]:i * share:share}")
+		echo "lane $((i + 1)): ${lanes[i]}(processors $mine)"
+		( taskset -cp "$mine" "$BASHPID" > /dev/null; run_stages whole ${lanes[i]} ) &
+		running+=($!)
+	done
+	for pid in "${running[@]}"; do
+		wait "$pid" || overall=1
+	done
+fi
+
+run_stages live $(asked report) || overall=1
 exit $overall

@@ -16,6 +16,7 @@ struct eb_robot {
 	bool enabled;                      /* last enable flag from the host */
 	float setpoint[EB_JOINT_COUNT];    /* model angles from the host */
 	float servo_angle[EB_JOINT_COUNT]; /* last angle each servo reported */
+	float told[EB_JOINT_COUNT];        /* and the last it was sent */
 	float angle[EB_JOINT_COUNT];       /* model angles sent to the host */
 	bool online[EB_JOINT_COUNT];       /* the servo answered last time */
 	uint32_t bus_errors;

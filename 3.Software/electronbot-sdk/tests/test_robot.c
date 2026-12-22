@@ -192,8 +192,8 @@ struct flaky {
 	int silent_reads;   /* after good_reads: this many time out, then fine */
 	int gone;           /* after good_reads (and the silence): disconnected */
 	int closed;
-	int overlay;        /* put these over bytes 25 to 27 of the status: */
-	uint8_t bytes[3];
+	int overlay;        /* put these over bytes 25 to 31 of the status: */
+	uint8_t bytes[7];
 };
 
 static int flaky_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned int ms)
@@ -330,6 +330,90 @@ static void test_what_the_robot_says_of_its_joints(void)
 	eb_free(bot);
 }
 
+static void test_what_the_robot_notices(void)
+{
+	const struct { uint8_t bytes[7]; int event, count, held, sensors; float accel[3]; } cases[] = {
+		{ { EB_EXTRA_MARK, 0, 0, 0, 0, 0, 64 }, 0, 0, 0, 3, { 0, 0, 1 } },
+		{ { EB_EXTRA_MARK, 0x84, 0x01, 0xAA, 0xC0, 32, 0 }, EB_EVENT_PICKED_UP, 10, 1, 3, { -1, 0.5f, 0 } },
+		{ { EB_EXTRA_MARK, 0x40, 0x7F, 0xF9, 0x80, 127, 1 }, EB_EVENT_WAVE, 15, 0, EB_SENSOR_MOTION,
+		  { -2, 127 / 64.0f, 1 / 64.0f } },
+		{ { EB_EXTRA_MARK, 0, 0xC0, 0, 0, 0, 0 }, 0, 0, 0, 0, { 0, 0, 0 } },
+	};
+	struct flaky f = { 0 };
+	int event = -1, count = -1, held = -1, sensors = -1, missing = -1;
+	float accel[3];
+	eb_robot *bot = eb_new();
+
+	f.good_reads = 1000;
+	connect_flaky(bot, &f);
+	CHECK_EQ(eb_get_senses(bot, &event, &count, &held, accel, &sensors), EB_ERR_NOT_SUPPORTED);
+	f.overlay = 1;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		memcpy(f.bytes, cases[i].bytes, sizeof(f.bytes));
+		eb_sync(bot);
+		eb_wait(bot);
+		CHECK_EQ(eb_get_senses(bot, &event, &count, &held, accel, &sensors), EB_OK);
+		CHECK_EQ(event, cases[i].event);
+		CHECK_EQ(count, cases[i].count);
+		CHECK_EQ(held, cases[i].held);
+		CHECK_EQ(sensors, cases[i].sensors);
+		CHECK(memcmp(accel, cases[i].accel, sizeof(accel)) == 0);
+		CHECK_EQ(eb_get_senses(bot, NULL, NULL, NULL, NULL, NULL), EB_OK);
+		/* The sensors' bits are not joints'. */
+		CHECK_EQ(eb_get_health(bot, NULL, &missing, NULL), EB_OK);
+		CHECK_EQ(missing, cases[i].bytes[2] & 0x3F);
+	}
+	f.bytes[0] = 0;                               /* the original firmware */
+	eb_sync(bot);
+	eb_wait(bot);
+	CHECK_EQ(eb_get_senses(bot, &event, NULL, NULL, NULL, NULL), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_get_senses(NULL, NULL, NULL, NULL, NULL, NULL), EB_ERR_INVALID);
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_WAVE), EB_ERR_INVALID);     /* not a loopback */
+	eb_free(bot);
+}
+
+static void test_the_emulated_robot_notices(void)
+{
+	const struct { int event; int held; } things[] = {
+		{ EB_EVENT_WAVE, 0 }, { EB_EVENT_WAVE, 0 }, { EB_EVENT_PICKED_UP, 1 }, { EB_EVENT_LEFT, 1 },
+		{ EB_EVENT_SHAKEN, 1 }, { EB_EVENT_PUT_DOWN, 0 },
+	};
+	int event, count, held, sensors;
+	float accel[3];
+	eb_robot *bot = eb_new();
+
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_WAVE), EB_ERR_INVALID);
+	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
+	eb_sync(bot);
+	eb_wait(bot);
+	CHECK_EQ(eb_get_senses(bot, &event, &count, &held, accel, &sensors), EB_OK);
+	CHECK(event == EB_EVENT_NONE && count == 0 && held == 0);
+	CHECK_EQ(sensors, EB_SENSOR_GESTURES | EB_SENSOR_MOTION);
+	CHECK(accel[0] == 0 && accel[1] == 0 && accel[2] == 1);
+	/* Three times over, so the count goes past 15. */
+	for (int i = 0; i < 18; i++) {
+		CHECK_EQ(eb_loopback_notice(bot, things[i % 6].event), EB_OK);
+		eb_sync(bot);
+		eb_wait(bot);
+		eb_get_senses(bot, &event, &count, &held, NULL, NULL);
+		CHECK_EQ(event, things[i % 6].event);
+		CHECK_EQ(held, things[i % 6].held);
+		CHECK_EQ(count, (i + 1) % 16);
+	}
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_NONE), EB_ERR_INVALID);
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_SHAKEN + 1), EB_ERR_INVALID);
+	CHECK_EQ(eb_loopback_notice(NULL, EB_EVENT_WAVE), EB_ERR_INVALID);
+	eb_free(bot);
+
+	for (int e = EB_EVENT_UP; e <= EB_EVENT_SHAKEN; e++) {
+		CHECK(eb_event_name(e)[0] != '\0');
+	}
+	CHECK(strcmp(eb_event_name(EB_EVENT_WAVE), "wave") == 0);
+	CHECK(strcmp(eb_event_name(EB_EVENT_SHAKEN), "shaken") == 0);
+	CHECK(eb_event_name(EB_EVENT_NONE)[0] == '\0' && eb_event_name(-1)[0] == '\0' &&
+	      eb_event_name(EB_EVENT_SHAKEN + 1)[0] == '\0');
+}
+
 static void test_a_slow_robot_keeps_its_link(void)
 {
 	struct flaky f = { 0 };
@@ -443,6 +527,8 @@ int main(void)
 	RUN(test_a_robot_that_goes_away);
 	RUN(test_how_long_the_pose_is_held);
 	RUN(test_what_the_robot_says_of_its_joints);
+	RUN(test_what_the_robot_notices);
+	RUN(test_the_emulated_robot_notices);
 	RUN(test_a_slow_robot_keeps_its_link);
 	RUN(test_calls_without_a_robot);
 	RUN(test_robot_addresses);

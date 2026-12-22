@@ -11,6 +11,7 @@ const VIEWS = {                         // azimuth and elevation (degrees), 0 in
 const DISTANCE = 4.1;
 const TARGET = new THREE.Vector3(0, 0.1, 0);
 const EYES = new THREE.Vector3(0, 0.41, 0);
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class RobotView {
   /** onDrag({joint: degrees, ...}, 'start' | 'move' | 'end'), onLook(x, y), onHover(part). */
@@ -24,6 +25,9 @@ export class RobotView {
     this.xray = 0;
     this.xrayGoal = 0;
     this.flight = null;
+    this.held = false;
+    this.accel = [0, 0, 1];
+    this.shaken = 100;                  // seconds since it was
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -90,6 +94,7 @@ export class RobotView {
     });
     const screen = this.nodes.screen;
     screen.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false });
+    this.whole = scene;
     this.scene.add(scene);
     this.apply();
   }
@@ -103,6 +108,17 @@ export class RobotView {
     const c = this.display.getContext('2d');
     c.drawImage(image, 0, 0, 240, 240);
     this.texture.needsUpdate = true;
+  }
+
+  /** Whether somebody has the robot in their hands. It then leans as `accel` says: in g,
+      forwards, to its left, up. */
+  hold(held, accel) {
+    this.held = Boolean(held);
+    if (accel) this.accel = accel;
+  }
+
+  shake() {
+    this.shaken = 0;
   }
 
   setXray(on) {
@@ -144,7 +160,10 @@ export class RobotView {
     // The poses come 30 times a second: this fills the frames between them.
     const k = 1 - Math.exp(-dt / 0.03);
     for (const joint of Object.keys(this.shown)) this.shown[joint] += k * (this.pose[joint] - this.shown[joint]);
-    if (this.root) this.apply();
+    if (this.root) {
+      this.apply();
+      this.carry(dt);
+    }
     if (Math.abs(this.xrayGoal - this.xray) > 0.002) {
       this.xray += (1 - Math.exp(-dt / 0.09)) * (this.xrayGoal - this.xray);
       const clear = this.xray > 0.01;
@@ -165,6 +184,17 @@ export class RobotView {
     }
     this.orbit.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** The whole robot: on the table, or lifted, leaning and shaken. */
+  carry(dt) {
+    const { position, quaternion } = this.whole;
+    const k = 1 - Math.exp(-dt / 0.12);
+    this.shaken += dt;
+    position.x = 0.08 * Math.sin(38 * this.shaken) * Math.exp(-this.shaken / 0.25);
+    position.y += k * ((this.held ? 0.17 : 0) - position.y);
+    const [forwards, left, up] = this.held ? this.accel : [0, 0, 1];
+    quaternion.slerp(quaternion.clone().setFromUnitVectors(new THREE.Vector3(left, up, forwards).normalize(), UP), k);
   }
 
   apply() {
