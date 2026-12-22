@@ -280,8 +280,9 @@ class Engine:
             if not on:
                 self.playing = None
 
-    def set_joints(self, values: dict[str, float]) -> None:
-        """Send joints somewhere, in degrees. It ends a move that was being played."""
+    def set_joints(self, values: dict[str, float], soft: bool = False) -> None:
+        """Send joints somewhere, in degrees. It ends a move that was being played; with
+        `soft`, the move goes on, and nothing else happens."""
         clean = {}
         for name, angle in values.items():
             if name not in joints.LIMITS:
@@ -291,6 +292,8 @@ class Engine:
             clean[name] = joints.clamp_joint(name, angle)
         with self.lock:
             if self.playing is not None:
+                if soft:
+                    return
                 self.target.update(self.mover.at)
                 self.playing = None
             self.target.update(clean)

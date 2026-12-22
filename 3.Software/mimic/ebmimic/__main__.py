@@ -112,7 +112,8 @@ class Follower:
         else:
             self.seen_at, self.home = t, False
             self._note("following")
-            self.studio.call("joints", **{j: round(a, 1) for j, a in self.imitator(person, t).items()})
+            # Softly: a move that something else plays, such as the voice assistant, comes first.
+            self.studio.call("joints", soft=True, **{j: round(a, 1) for j, a in self.imitator(person, t).items()})
             # The eyes look at the person: what is on the camera's right is on the robot's left,
             # which is the right side of its display.
             h, w = image.shape[:2]

@@ -31,6 +31,8 @@ class App(NamedTuple):
 
 APPS = {app.name: app for app in (
     App("mimic", "mimic", "mimic.py", ("cv2", "numpy"), {"camera": ("0", "1", "2", "3", "demo")}),
+    App("voice", "voice-assistant", "voice.py", ("faster_whisper", "piper_tts", "sounddevice"),
+        {"brain": ("offline", "local", "claude"), "language": ("pt", "en")}),
 )}
 
 
@@ -80,7 +82,7 @@ class Runner:
                 self.lines.append(line)
                 log.info("%s: %s", self.app.name, line)
         code = process.wait()
-        if process is self.process and code != 0 and self.note in ("starting", "following", ""):
+        if process is self.process and code != 0 and self.note in ("starting", "following", "waiting", "attentive", ""):
             self.note = self.lines[-1] if self.lines else f"it ended with code {code}"
 
     def stop(self, seconds: float = 4.0) -> None:

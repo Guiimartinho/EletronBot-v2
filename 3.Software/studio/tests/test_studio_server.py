@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
 from ebstudio import __main__ as program
+from ebstudio.apps import APPS
 from ebstudio.engine import Engine
 from ebstudio.faces import LOOKS
 from ebstudio.link import PythonLink
@@ -91,6 +92,8 @@ def test_the_pages_words():
     assert {m.name for m, own in Library().all()} <= keys[0]
     ids = set(re.findall(r'id="([\w-]+)"', html))
     assert set(re.findall(r"\$\('([\w-]+)'\)", script)) <= ids
+    for app in APPS.values():
+        assert {f"app_{app.name}", f"{app.name}_help"} <= keys[0]
 
 
 def test_commands_over_http(tmp_path):
