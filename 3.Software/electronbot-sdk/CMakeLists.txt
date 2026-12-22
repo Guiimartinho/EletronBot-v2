@@ -1,8 +1,9 @@
 # ElectronBot host SDK: the library (electronbot.dll, libelectronbot.so,
-# libelectronbot.dylib).
+# libelectronbot.dylib) and its tests.
 #
 #   cmake -B build
 #   cmake --build build --config Release
+#   ctest --test-dir build -C Release
 #
 # Windows: Visual Studio 2019 or later, or MinGW-w64; libusb is built here
 # from its pinned source. Linux: gcc or clang and libusb-1.0-0-dev.
@@ -10,6 +11,7 @@ cmake_minimum_required(VERSION 3.20)
 project(electronbot VERSION 1.0.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
+option(EB_BUILD_TESTS "The tests (ctest)" ON)
 option(EB_COVERAGE "Measure the tests' coverage (gcc and clang)" OFF)
 
 set(CMAKE_C_STANDARD 11)
@@ -74,11 +76,25 @@ if(MINGW)
   target_link_options(electronbot PRIVATE -static-libgcc)
 endif()
 
-# The same code as a static library, for programs that link the SDK in (the
-# target defines EB_STATIC for them).
+# The same code as a static library: for the tests and programs that link the
+# SDK in (the target defines EB_STATIC for them).
 add_library(electronbot_static STATIC ${EB_SOURCES})
 eb_library(electronbot_static PUBLIC)
 target_compile_definitions(electronbot_static PUBLIC EB_STATIC)
+
+if(EB_BUILD_TESTS)
+  enable_testing()
+  foreach(name protocol robot)
+    add_executable(test_${name} tests/test_${name}.c)
+    target_link_libraries(test_${name} PRIVATE electronbot_static)
+    target_include_directories(test_${name} PRIVATE src)
+    add_test(NAME ${name} COMMAND test_${name})
+  endforeach()
+  # Through the shared library, as programs see it.
+  add_executable(test_exports tests/test_exports.c)
+  target_link_libraries(test_exports PRIVATE electronbot)
+  add_test(NAME exports COMMAND test_exports)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS electronbot
