@@ -28,7 +28,48 @@ each board decides which joint it is.
 > The webcam-follow app (Phase 1) only uses **j6** (body yaw) and optionally
 > **j1** (head). The arm joints are not needed for that feature.
 
-## Procedure (ServoToolKit)
+## The original robot's settings
+
+The values the original author gave each servo (the comments in the original
+firmware's `Bsp/robot.h`; Kv was left at 0, and every initial angle at 0):
+
+| Joint | Kp | Ki | Kd | Torque limit |
+|---|---|---|---|---|
+| j1 head | 30 | 0.4 | 200 | 0.5 |
+| j2 left arm roll | 50 | 0.8 | 600 | 1 |
+| j3 left arm pitch | 50 | 0.8 | 300 | 0.5 |
+| j4 right arm roll | 50 | 0.8 | 600 | 1 |
+| j5 right arm pitch | 50 | 0.8 | 300 | 0.5 |
+| j6 body | 150 | 0.8 | 300 | 0.5 |
+
+## With our firmware: the debug shell (any system)
+
+The Zephyr firmware ([`2.Firmware/electronbot-zephyr`](../../2.Firmware/electronbot-zephyr/README.md))
+has a shell on the head board's USART1: TX on PA9, RX on PA10, 115200 baud.
+Any 3.3 V USB-serial adapter and terminal will do: PuTTY on Windows,
+`picocom -b 115200 /dev/ttyUSB0` on Linux. Joints are numbered as above.
+
+1. **Connect ONE new servo board.** A new board answers as joint 6
+   (address 12): `eb servo get 6` shows its angle.
+2. **Give it its joint**, unless it is the body: `eb servo config 6 id 3`
+   (here, the left arm's pitch). It answers "joint 6 now answers as joint 3".
+3. **Set it up**, with the values above (or your own):
+
+   ```text
+   eb servo config 3 kp 50
+   eb servo config 3 ki 0.8
+   eb servo config 3 kd 300
+   eb servo config 3 torque 0.5
+   eb servo config 3 init 0
+   ```
+
+   The servo stores each value in its flash; the shell waits half a second
+   after each.
+4. **Try it**: `eb servo enable 3 1`, then `eb servo set 3 <angle>` (in the
+   servo's own degrees, not the joint's), and `eb servo enable 3 0`.
+5. **Repeat** for all six joints, one at a time.
+
+## With the original tools: ServoToolKit (Windows)
 
 1. **Flash the toolkit firmware.** `ServoToolKit` ships its own MCU image
    (`ElectronBot-fw-servo-toolkit.hex`). Flash it onto the head MCU; it
