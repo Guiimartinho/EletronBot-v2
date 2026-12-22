@@ -43,6 +43,8 @@ target_sources(app PRIVATE
   ${FW}/src/watchdog.c
 )
 target_sources_ifdef(CONFIG_EB_SAFETY app PRIVATE ${FW}/src/motion.c)
+target_sources_ifdef(CONFIG_EB_LIFE app PRIVATE
+  ${FW}/src/face.c ${FW}/src/life.c ${FW}/src/solo.c)
 
 # The host SDK's protocol code as the PC (sdk_link.c), so the SDK and the
 # firmware are checked against each other. Its headers stay out of the other

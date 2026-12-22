@@ -9,6 +9,7 @@
  *   eb servo config <joint> <item> <value>
  *        item: id (new joint number 1-6), kp, ki, kv, kd, torque, init
  *   eb lcd fill <rrggbb>               fill the LCD (with no host streaming)
+ *   eb face [name]                     the robot's own face, or one of its expressions
  *   eb watchdog                        stop feeding the watchdog: the chip
  *                                      restarts after CONFIG_EB_WATCHDOG_MS
  *
@@ -28,6 +29,7 @@
 #include "protocol.h"
 #include "sensors.h"
 #include "servo_bus.h"
+#include "solo.h"
 #include "stream.h"
 #include "watchdog.h"
 
@@ -227,6 +229,61 @@ static int cmd_servo_config(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+#ifdef CONFIG_EB_LIFE
+
+static int no_host(const struct shell *sh)
+{
+	const struct eb_robot *r = eb_stream_robot();
+
+	if (r == NULL || !r->alone) {
+		shell_error(sh, "a program on the PC has the display");
+		return -EBUSY;
+	}
+	return 0;
+}
+
+static int cmd_face(const struct shell *sh, size_t argc, char **argv)
+{
+	struct eb_solo_view v;
+	int look = 0;
+
+	if (no_host(sh) != 0) {
+		return -EBUSY;
+	}
+	if (argc > 1) {
+		while (look < EB_LOOKS && strcmp(argv[1], eb_look_name(look)) != 0) {
+			look++;
+		}
+		if (look == EB_LOOKS) {
+			shell_fprintf(sh, SHELL_ERROR, "expressions:");
+			for (look = 0; look < EB_LOOKS; look++) {
+				shell_fprintf(sh, SHELL_ERROR, " %s", eb_look_name(look));
+			}
+			shell_fprintf(sh, SHELL_ERROR, "\n");
+			return -EINVAL;
+		}
+		eb_solo_show(look);
+		k_msleep(500);
+	}
+	eb_solo_get(&v);
+	shell_print(sh, "%s%s: %u pictures, the last one drawn in %u us",
+		    eb_look_name(v.face->look), v.dark ? " (display off)" : "", v.pictures, v.draw_us);
+	return 0;
+}
+
+/* The face is drawn all the time, so it is the one that fills the display. */
+static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	if (no_host(sh) != 0) {
+		return -EBUSY;
+	}
+	eb_solo_fill(strtoul(argv[1], NULL, 16));
+	return 0;
+}
+
+#else
+
 static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
 {
 	static uint8_t line[EB_LCD_W * EB_BYTES_PER_PIXEL];
@@ -251,6 +308,8 @@ static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+#endif
+
 SHELL_STATIC_SUBCMD_SET_CREATE(eb_servo_cmds,
 	SHELL_CMD_ARG(get, NULL, "<joint>", cmd_servo_get, 2, 0),
 	SHELL_CMD_ARG(set, NULL, "<joint> <degrees>", cmd_servo_set, 3, 0),
@@ -268,6 +327,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_COND_CMD(CONFIG_EB_SENSES, senses, NULL, "The gesture and motion sensors", cmd_senses),
 	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
+	SHELL_COND_CMD_ARG(CONFIG_EB_LIFE, face, NULL, "[expression]", cmd_face, 1, 1),
 	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",
 		  cmd_watchdog),
 	SHELL_SUBCMD_SET_END);

@@ -44,6 +44,7 @@ bool gc9a01_emul_backlight_on(void)
 static void on_command(uint8_t cmd)
 {
 	st.current = cmd;
+	st.param_count = 0;
 	st.pixel_byte = 0;
 
 	if (cmd == 0x2C) {
@@ -81,24 +82,28 @@ static void on_pixel_byte(uint8_t b)
 
 static void on_parameter(uint8_t b)
 {
-	struct gc9a01_cmd_record *rec;
+	const uint8_t *p = st.params;
 
-	if (st.log_len == 0) {
-		return;
+	if (st.log_len < GC9A01_LOG_SIZE) {     /* full, it keeps the first commands */
+		struct gc9a01_cmd_record *rec = &st.log[st.log_len - 1];
+
+		if (rec->len < sizeof(rec->data)) {
+			rec->data[rec->len++] = b;
+		}
 	}
-	rec = &st.log[st.log_len - 1];
-	if (rec->len < sizeof(rec->data)) {
-		rec->data[rec->len++] = b;
+	if (st.param_count < sizeof(st.params)) {
+		st.params[st.param_count] = b;
 	}
-	if (rec->len == 4 && rec->cmd == 0x2A) {
-		st.x0 = rec->data[0] << 8 | rec->data[1];
-		st.x1 = rec->data[2] << 8 | rec->data[3];
-	} else if (rec->len == 4 && rec->cmd == 0x2B) {
-		st.y0 = rec->data[0] << 8 | rec->data[1];
-		st.y1 = rec->data[2] << 8 | rec->data[3];
-	} else if (rec->len == 1 && rec->cmd == 0x36) {
+	st.param_count++;
+	if (st.param_count == 4 && st.current == 0x2A) {
+		st.x0 = p[0] << 8 | p[1];
+		st.x1 = p[2] << 8 | p[3];
+	} else if (st.param_count == 4 && st.current == 0x2B) {
+		st.y0 = p[0] << 8 | p[1];
+		st.y1 = p[2] << 8 | p[3];
+	} else if (st.param_count == 1 && st.current == 0x36) {
 		st.madctl = b;
-	} else if (rec->len == 1 && rec->cmd == 0x3A) {
+	} else if (st.param_count == 1 && st.current == 0x3A) {
 		st.colmod = b;
 	}
 }
@@ -129,6 +134,9 @@ static int gc9a01_emul_io(const struct emul *target, const struct spi_config *co
 			} else {
 				on_parameter(p[n]);
 			}
+		}
+		if (st.real_time && data && tx_bufs->buffers[i].len > 1000) {
+			k_usleep(tx_bufs->buffers[i].len * 8 / 42);
 		}
 	}
 	for (size_t i = 0; rx_bufs != NULL && i < rx_bufs->count; i++) {

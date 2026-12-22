@@ -70,6 +70,29 @@ void eb_robot_status(const struct eb_robot *r, uint8_t out[EB_STATUS_BYTES])
 #endif
 }
 
+static void hear_host(struct eb_robot *r, const uint8_t extra[EB_EXTRA_BYTES])
+{
+	r->heard = k_uptime_get();
+	r->alone = false;
+	r->hold_ms = extra[EB_EXTRA_MARK_OFF] == EB_EXTRA_MARK ?
+		     extra[EB_EXTRA_HOLD_OFF] * 100U : CONFIG_EB_HOLD_MS;
+}
+
+/* How long the host may still be quiet. */
+static int64_t wait_for_host(struct eb_robot *r)
+{
+	int64_t left = r->heard + r->hold_ms - k_uptime_get();
+
+	if (r->alone || r->hold_ms == 0) {
+		return INT32_MAX;
+	}
+	if (left <= 0) {
+		eb_robot_host_gone(r);
+		return INT32_MAX;
+	}
+	return left;
+}
+
 #ifdef CONFIG_EB_SAFETY
 
 /* Where parking takes the joints, and the longest it may take. */
@@ -117,7 +140,7 @@ static void switch_motors(struct eb_robot *r, bool on)
 void eb_robot_init(struct eb_robot *r)
 {
 	memset(r, 0, sizeof(*r));
-	r->hold_ms = CONFIG_EB_HOLD_MS;
+	r->alone = true;
 	for (int j = 0; j < EB_JOINT_COUNT; j++) {
 		/* Until a servo answers, report the neutral position. */
 		r->servo_angle[j] = eb_joint_model_to_servo(&eb_joints[j], 0.0f);
@@ -134,9 +157,7 @@ void eb_robot_apply_extra(struct eb_robot *r, const uint8_t extra[EB_EXTRA_BYTES
 
 	eb_extra_decode(extra, &data);
 	on = data.enable != 0;
-	r->heard = k_uptime_get();
-	r->hold_ms = extra[EB_EXTRA_MARK_OFF] == EB_EXTRA_MARK ?
-		     extra[EB_EXTRA_HOLD_OFF] * 100U : CONFIG_EB_HOLD_MS;
+	hear_host(r, extra);
 	r->parking = false;
 	r->parked = false;
 	if (r->enabled != on) {
@@ -184,6 +205,7 @@ void eb_robot_update_joints(struct eb_robot *r)
 
 void eb_robot_host_gone(struct eb_robot *r)
 {
+	r->alone = true;
 	if (r->enabled && !r->parking) {
 		LOG_INF("no host: going to rest");
 		r->parking = true;
@@ -194,18 +216,11 @@ void eb_robot_host_gone(struct eb_robot *r)
 
 uint32_t eb_robot_tick(struct eb_robot *r)
 {
+	int64_t next = wait_for_host(r);
 	int64_t now = k_uptime_get();
-	int64_t next = INT32_MAX;
 
 	if (!r->enabled) {
-		return INT32_MAX;
-	}
-	if (!r->parking && r->hold_ms != 0) {
-		if (now - r->heard >= r->hold_ms) {
-			eb_robot_host_gone(r);
-		} else {
-			next = r->heard + r->hold_ms - now;
-		}
+		return (uint32_t)next;
 	}
 	if (r->moving) {
 		if (now - r->updated >= CONFIG_EB_MOTION_PERIOD_MS) {
@@ -240,7 +255,7 @@ static void update_joint(struct eb_robot *r, int j, float model)
 void eb_robot_init(struct eb_robot *r)
 {
 	memset(r, 0, sizeof(*r));
-
+	r->alone = true;
 	for (int j = 0; j < EB_JOINT_COUNT; j++) {
 		/* Until a servo answers, report the neutral position. */
 		r->servo_angle[j] = eb_joint_model_to_servo(&eb_joints[j], 0.0f);
@@ -253,7 +268,7 @@ void eb_robot_apply_extra(struct eb_robot *r, const uint8_t extra[EB_EXTRA_BYTES
 	struct eb_extra_data data;
 
 	eb_extra_decode(extra, &data);
-
+	hear_host(r, extra);
 	if (r->enabled != (data.enable != 0)) {
 		r->enabled = data.enable != 0;
 		for (int j = 0; j < EB_JOINT_COUNT; j++) {
@@ -274,13 +289,12 @@ void eb_robot_update_joints(struct eb_robot *r)
 
 void eb_robot_host_gone(struct eb_robot *r)
 {
-	ARG_UNUSED(r);
+	r->alone = true;
 }
 
 uint32_t eb_robot_tick(struct eb_robot *r)
 {
-	ARG_UNUSED(r);
-	return INT32_MAX;
+	return (uint32_t)wait_for_host(r);
 }
 
 #endif /* CONFIG_EB_SAFETY */

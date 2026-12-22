@@ -1,0 +1,8 @@
+common:
+  tags: electronbot
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+tests:
+  electronbot.head.life: {}

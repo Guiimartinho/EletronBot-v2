@@ -7,7 +7,7 @@
  * Expected values come from the original firmware's sources
  * (legacy_reference.h, generated at build time), from the joint table, or
  * from the USB and Microsoft OS 2.0 specifications for what this firmware
- * does differently.
+ * does differently. (tests/life has what the robot's own face looks like.)
  */
 #include <math.h>
 #include <string.h>
@@ -23,6 +23,7 @@
 #include "protocol.h"
 #include "robot.h"
 #include "servo_bus.h"
+#include "solo.h"
 #include "stream.h"
 #include "usb_link.h"
 
@@ -99,7 +100,7 @@ static void make_extra(uint8_t extra[EB_EXTRA_BYTES], bool enable, const float m
  * their time. The virtual bus takes none, so the host waits between frames as a real one. */
 static void settle(const uint8_t extra[EB_EXTRA_BYTES])
 {
-	for (int i = 0; IS_ENABLED(CONFIG_EB_SAFETY) && i < 40; i++) {
+	for (int i = 0; i < (IS_ENABLED(CONFIG_EB_SAFETY) ? 40 : 1); i++) {
 		zassert_ok(host_sync(frame, extra, status));
 		k_msleep(33);
 	}
@@ -115,6 +116,8 @@ static void *suite_setup(void)
 		s->angle = eb_joint_model_to_servo(&eb_joints[j], 0.0f);
 	}
 
+	/* The real panel starts with anything in its memory. */
+	memset(gc9a01_emul()->ram, 0xaa, sizeof(gc9a01_emul()->ram));
 	zassert_ok(host_init());
 	zassert_ok(eb_link_init());
 
@@ -326,6 +329,55 @@ ZTEST(head, test_07_joints_start_at_zero)
 	}
 }
 
+/* With no program, the robot's own face; none was running until test_08. */
+
+#ifdef CONFIG_EB_LIFE
+
+/* The display holds exactly the face as it was last drawn. */
+static void assert_own_face(void)
+{
+	struct eb_solo_view v;
+
+	eb_solo_get(&v);
+	eb_face_draw(v.face, 0, EB_LCD_H, frame);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+}
+
+ZTEST(head, test_07b_its_own_face_before_any_program)
+{
+	struct gc9a01_emul_state *lcd = gc9a01_emul();
+	struct eb_solo_view before, after;
+	uint32_t bytes = lcd->pixel_bytes, pictures;
+	int64_t start = k_uptime_get();
+
+	eb_solo_get(&before);
+	for (int i = 0; i < 50; i++) {
+		k_msleep(100);
+		assert_own_face();
+	}
+	eb_solo_get(&after);
+	pictures = after.pictures - before.pictures;
+	zassert_within(pictures * 1000 / (k_uptime_get() - start), 30, 1, "pictures in a second");
+	zassert_true(lcd->pixel_bytes - bytes < pictures * EB_FRAME_BYTES * 2 / 3,
+		     "only the rows that change");
+
+	/* What the shell asks for: an expression, or a colour. */
+	eb_solo_show(EB_LOOK_LOVE);
+	k_msleep(1000);
+	eb_solo_get(&after);
+	zassert_equal(after.face->look, EB_LOOK_LOVE);
+	assert_own_face();
+	eb_solo_fill(0x123456);
+	k_msleep(100);
+	for (int i = 0; i < EB_FRAME_BYTES; i += 3) {
+		zassert_mem_equal(&lcd->ram[i], ((uint8_t[]){ 0x12, 0x34, 0x56 }), 3);
+	}
+	k_msleep(10000);
+	assert_own_face();
+}
+
+#endif
+
 ZTEST(head, test_08_frames_reach_the_lcd_and_joints_follow)
 {
 	static const float model[6] = { 10.0f, 15.0f, 90.0f, 20.0f, 45.0f, -30.0f };
@@ -513,6 +565,83 @@ ZTEST(head, test_14_the_host_sdk_drives_the_robot)
 	zassert_equal(after.bad_chunks, before.bad_chunks);
 	zassert_equal(after.resyncs, before.resyncs);
 }
+
+/* A frame with this one's hold time, in tenths of a second, and the motors off. */
+static void send_and_hold(uint8_t tenths)
+{
+	static const float model[6] = { 0 };
+	uint8_t extra[EB_EXTRA_BYTES];
+
+	make_extra(extra, false, model);
+	extra[EB_EXTRA_MARK_OFF] = EB_EXTRA_MARK;
+	extra[EB_EXTRA_HOLD_OFF] = tenths;
+	zassert_ok(host_sync(frame, extra, status));
+}
+
+ZTEST(head, test_14b_the_last_picture_stays_for_a_while)
+{
+	draw_face(frame, 3, 5, 20);
+	send_and_hold(3);
+	k_msleep(280);
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+	k_msleep(1000);
+	zassert_true(robot.alone);
+#ifdef CONFIG_EB_LIFE
+	assert_own_face();
+#else
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame), "or for ever, as in the original");
+#endif
+}
+
+#ifdef CONFIG_EB_LIFE
+
+ZTEST(head, test_14c_programs_come_and_go)
+{
+	struct gc9a01_emul_state *lcd = gc9a01_emul();
+	struct eb_stream_stats before, after;
+
+	eb_stream_get_stats(&before);
+	zassert_true(robot.alone);
+
+	/* The next program may come at any moment, also with a face half drawn. */
+	lcd->real_time = true;
+	for (int i = 0; i < 40; i++) {
+		k_msleep(150 + i * 3 % 35);
+		zassert_true(robot.alone);
+		draw_face(frame, i - 20, 20 - i, 6 * i);
+		send_and_hold(1);
+		zassert_false(robot.alone);
+		k_msleep(40);
+		zassert_mem_equal(lcd->ram, frame, sizeof(frame), "program %d", i);
+	}
+
+	/* Asked to, it waits for ever. */
+	send_and_hold(0);
+	k_msleep(CONFIG_EB_HOLD_MS + 5000);
+	zassert_mem_equal(lcd->ram, frame, sizeof(frame));
+
+	/* But not for a program that let go of the robot. */
+	zassert_ok(host_configure(0));
+	k_msleep(1000);
+	zassert_true(robot.alone);
+	lcd->real_time = false;         /* so that no picture is half way */
+	k_msleep(100);
+	assert_own_face();
+	zassert_ok(host_configure(1));
+	k_msleep(100);
+	zassert_true(robot.alone, "nothing came yet");
+	draw_face(frame, -7, 0, 70);
+	send_and_hold(3);
+	k_msleep(40);
+	zassert_mem_equal(lcd->ram, frame, sizeof(frame));
+
+	eb_stream_get_stats(&after);
+	zassert_equal(after.lcd_timeouts, before.lcd_timeouts);
+	zassert_equal(after.resyncs, before.resyncs);
+	zassert_equal(after.bad_chunks, before.bad_chunks);
+}
+
+#endif
 
 ZTEST(head, test_15_save_the_lcd_image)
 {

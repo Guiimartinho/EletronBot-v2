@@ -20,4 +20,5 @@ target_sources(app PRIVATE
 )
 target_sources_ifdef(CONFIG_EB_SAFETY app PRIVATE src/motion.c)
 target_sources_ifdef(CONFIG_EB_SENSES app PRIVATE src/senses.c src/sensors.c)
+target_sources_ifdef(CONFIG_EB_LIFE app PRIVATE src/face.c src/life.c src/solo.c)
 target_sources_ifdef(CONFIG_EB_SHELL app PRIVATE src/shell.c)

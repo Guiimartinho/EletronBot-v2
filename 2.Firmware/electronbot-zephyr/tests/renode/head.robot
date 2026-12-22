@@ -1,7 +1,7 @@
 *** Comments ***
 The head firmware for the real board (electronbot_f405), on Renode's STM32F4
 model: it boots, brings the LCD up over SPI with DMA, finds no servos on the
-I2C bus without hanging, and answers on the debug shell.
+I2C bus without hanging, shows its own face, and answers on the debug shell.
 
 Run: renode-test --variable ELF:path/to/zephyr.elf head.robot
 
@@ -41,6 +41,15 @@ Missing Servos Do Not Stop The Firmware
     Wait For Line On Uart    motors off
     Wait For Line On Uart    joint 6 (body): 0.0, set to 0.0, no answer from its servo
     Provides    running
+
+With No Program On The PC It Shows Its Own Face
+    Requires    running
+    Write Line To Uart    eb face
+    Wait For Line On Uart    neutral: \\d+ pictures, the last one drawn in \\d+ us    treatAsRegex=true
+    Write Line To Uart    eb face dizzy
+    Wait For Line On Uart    dizzy: \\d+ pictures, the last one drawn in \\d+ us    treatAsRegex=true
+    Write Line To Uart    eb face nobody
+    Wait For Line On Uart    expressions: neutral excited sad
 
 The Watchdog Restarts A Stuck Firmware
     Requires    running

@@ -13,7 +13,8 @@
  * (its program stopped), the device starts again at chunk 0 and offers a
  * fresh status, so the next program to connect starts in step instead of
  * finding the device stuck mid-frame. Between events the joints move on by
- * themselves (eb_robot_tick).
+ * themselves (eb_robot_tick), and while no program has the robot, it shows
+ * its own face, drawn in the buffer that no transfer is using (solo.h).
  */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -21,6 +22,7 @@
 #include "display.h"
 #include "protocol.h"
 #include "sensors.h"
+#include "solo.h"
 #include "stream.h"
 #include "usb_link.h"
 #include "watchdog.h"
@@ -32,6 +34,7 @@ enum buf_state {
 	BUF_ARMED, /* queued for the next chunk */
 	BUF_HELD,  /* received, being processed */
 	BUF_LCD,   /* being sent to the LCD */
+	BUF_SOLO,  /* the robot's own face is drawn in it */
 };
 
 struct stream {
@@ -107,6 +110,38 @@ static void finish_lcd_transfer(void)
 	}
 }
 
+/* The robot's own face, while there is no program to send another. */
+static uint32_t solo_tick(void)
+{
+	if (!IS_ENABLED(CONFIG_EB_LIFE) || !s.robot->alone || s.chunk != 0) {
+		return INT32_MAX;
+	}
+	for (int i = 0; i < EB_LINK_BUFFERS; i++) {
+		if (s.buf[i] == BUF_SOLO) {
+			return eb_solo_step();
+		}
+	}
+	finish_lcd_transfer();
+	for (int i = 0; i < EB_LINK_BUFFERS; i++) {
+		if (s.buf[i] == BUF_FREE) {
+			s.buf[i] = BUF_SOLO;
+			eb_solo_start(eb_link_buffer(i));
+			return eb_solo_step();
+		}
+	}
+	return CONFIG_EB_RESYNC_TIMEOUT_MS;
+}
+
+static void end_solo(void)
+{
+	for (int i = 0; i < EB_LINK_BUFFERS; i++) {
+		if (s.buf[i] == BUF_SOLO) {
+			eb_solo_stop();
+			s.buf[i] = BUF_FREE;
+		}
+	}
+}
+
 static void on_chunk(const struct eb_link_event *ev)
 {
 	uint8_t *data = eb_link_buffer(ev->buf);
@@ -129,6 +164,7 @@ static void on_chunk(const struct eb_link_event *ev)
 
 	eb_robot_apply_extra(s.robot, data + EB_CHUNK_IMAGE_BYTES);
 
+	end_solo();
 	finish_lcd_transfer();
 	arm_free_buffer();
 	if (eb_display_write(data, EB_CHUNK_IMAGE_BYTES, s.chunk != 0) == 0) {
@@ -200,6 +236,7 @@ void eb_stream_run(struct eb_robot *robot)
 		int64_t quiet = last + CONFIG_EB_RESYNC_TIMEOUT_MS - k_uptime_get();
 		uint32_t wait = MIN(eb_robot_tick(robot), (uint32_t)MAX(quiet, 0));
 
+		wait = MIN(wait, solo_tick());
 		eb_watchdog_feed();
 		if (eb_link_wait_event(&ev, K_MSEC(wait)) == 0) {
 			on_event(&ev);
