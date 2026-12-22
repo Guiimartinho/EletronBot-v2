@@ -329,11 +329,11 @@ def test_a_dance_is_not_told_step_by_step(home):
 
 def test_it_comes_back(home):
     studio, house, _ = home
-    assert until(lambda: house["electronbot/status"] == "online" and house["electronbot/motors"])
+    again = (CONFIG, "electronbot/status", "electronbot/motors", "electronbot/head")
+    assert until(lambda: house["electronbot/status"] == "online" and all(t in house.count for t in again))
     # Home Assistant starts again: it is told everything again.
     before = dict(house.count)
     house.ask("homeassistant/status", "online")
-    again = (CONFIG, "electronbot/status", "electronbot/motors", "electronbot/head")
     assert until(lambda: all(house.count[t] > before[t] for t in again))
     # A new move of the user's is another option.
     studio.library.save(Move.from_dict({"title": "Meu", "keys": [{"t": 0, "joints": {"head": 0}}, {"t": 1, "joints": {"head": 5}}]}))
