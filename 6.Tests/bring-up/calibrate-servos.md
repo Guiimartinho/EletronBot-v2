@@ -6,16 +6,24 @@ unique address and per-servo calibration before the robot can be driven.
 ## Joint map
 
 The head MCU addresses joints at **even I2C addresses**. The host-facing joint
-order (raw `SetJointAngles(j1..j6)`) and limits:
+order (`eb_set_joints`, and `SetJointAngles(j1..j6)` in the original SDK), the
+address each joint's board must have, and the range the firmware moves the
+joint in (from the original firmware's `Bsp/robot.h`; left and right are the
+robot's own):
 
-| Index | Joint | I2C addr | Limit (deg) |
+| Index | Joint | I2C addr | Range (deg) |
 |---|---|---|---|
-| j1 | Head (neck pitch) | 2 | +/-15 |
-| j2 | Left arm - open (shoulder roll) | 4 | +/-30 |
-| j3 | Right arm - lift (pitch) | 6 | +/-180 |
-| j4 | Right arm - open (shoulder roll) | 8 | +/-30 |
-| j5 | Left arm - lift (pitch) | 10 | +/-180 |
-| j6 | Body (waist yaw) | 12 | +/-90 |
+| j1 | Head (neck pitch) | 2 | -15 to 15 |
+| j2 | Left arm - roll (opens the arm) | 4 | 0 to 30 |
+| j3 | Left arm - pitch (lifts the arm) | 6 | -20 to 180 |
+| j4 | Right arm - roll | 8 | 0 to 30 |
+| j5 | Right arm - pitch | 10 | -20 to 180 |
+| j6 | Body (waist yaw) | 12 | -90 to 90 |
+
+The firmware ignores a set-point outside this range (the joint stays where it
+was). The comments of the original AutoHotkey demos swap j3 and j5 ("j3 = right
+arm lift"); the firmware's table is the one followed here. The address you give
+each board decides which joint it is.
 
 > The webcam-follow app (Phase 1) only uses **j6** (body yaw) and optionally
 > **j1** (head). The arm joints are not needed for that feature.

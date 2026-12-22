@@ -51,8 +51,11 @@ extern "C" {
 #define EB_LCD_HEIGHT   240
 #define EB_FRAME_BYTES  (EB_LCD_WIDTH * EB_LCD_HEIGHT * 3)
 
-/* Joints, in degrees: j1 head pitch, j2 left arm open, j3 right arm lift,
- * j4 right arm open, j5 left arm lift, j6 body yaw. */
+/* Joints, in degrees, as the firmware numbers them (the robot's own left and
+ * right), with the ranges it moves them in: j1 head pitch (-15 to 15), j2 left
+ * arm roll (0 to 30), j3 left arm pitch (-20 to 180), j4 right arm roll (0 to
+ * 30), j5 right arm pitch (-20 to 180), j6 body yaw (-90 to 90). The firmware
+ * ignores a set-point outside its joint's range: that joint stays put. */
 #define EB_JOINT_COUNT  6
 
 /* The 32-byte block that rides with every frame (both ways). */
