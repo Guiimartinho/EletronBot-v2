@@ -3,7 +3,7 @@ The head firmware for the real board with a microSD card (tests/card/make_card.p
 emulated STM32F405's SDIO: it reads it with DMA, 4 bits at a time, and shows its clips. It
 writes to it in the same way.
 
-Run: renode-test --variable ELF:path/to/zephyr.elf --variable CARD:path/to/card.img card.robot
+Run: renode-test --variable HEX:path/to/merged.hex --variable CARD:path/to/card.img card.robot
 
 *** Settings ***
 Resource            machine.resource

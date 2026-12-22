@@ -4,7 +4,7 @@ model: it boots, brings the LCD up over SPI with DMA, finds no servos on the
 I2C bus without hanging, nor a microSD card, shows its own face, and answers on the
 debug shell.
 
-Run: renode-test --variable ELF:path/to/zephyr.elf head.robot
+Run: renode-test --variable HEX:path/to/merged.hex head.robot
 
 *** Settings ***
 Resource            machine.resource
