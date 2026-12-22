@@ -1,10 +1,43 @@
-# 3D-print kit
+# CAD model: animation and 3D-print kit
 
-The printed parts of the ElectronBot body, taken from the author's CAD model and
-ready to send to a printing service: 17 binary STL files in millimetres, 23 pieces
-for one robot, 117 cm³ of material.
+What the author's CAD model gives: a film of the robot's assembly and movements, and
+the printed parts of its body, ready to send to a printing service.
+
+## Animation
+
+![The robot comes apart, is assembled part by part, then moves its six joints](animation/electronbot.gif)
+
+[`animation/electronbot.mp4`](animation/electronbot.mp4) is the same in 720 x 720 pixels (1.6 MB).
+
+- **The assembly** shows the author's CAD assembly part by part, from the inside out. The
+  order is the film's: his notes link a builder's video of the real one. The right arm is the left
+  one mirrored (the model has only that one). The boards are the KiCad ones, with their
+  components and tracks ([`1.Hardware/kicad/`](../1.Hardware/kicad/)), and each servo gets
+  its ServoDrive.
+- **The movements** go from end to end of the range the firmware accepts for each joint,
+  numbered as the firmware does. They turn about the axes of the author's Electron
+  Studio, and the gears, levers and push rods move with them as in the robot.
+- **Mind the raised arms.** In the CAD model, an arm raised above about 135° reaches into the
+  head if it is closed (by 2 mm at 180°). Above 130° of pitch (`j3`, `j5`), keep the arm
+  opened by 15° of roll (`j2`, `j4`) or more, as the film does: the firmware does not check it.
+
+[`animation/motion.py`](animation/motion.py) has the joints' axes and what happens when;
+[`animation/render.py`](animation/render.py) draws it with Blender's renderer, used as a
+Python module (Windows or Linux, Python 3.11):
+
+```bash
+python 1.Hardware/kicad/tools/export_3d.py --only 3d          # the boards in 3D (KiCad 10)
+python3.11 -m venv blender                                    # Windows: py -3.11 -m venv blender
+blender/bin/pip install -r 4.CAD-Model/animation/requirements.txt     # Windows: blender\Scripts\pip
+blender/bin/python 4.CAD-Model/animation/render.py            # 25 minutes on an RTX 5080
+```
+
+It needs the body-by-body export of the CAD model, as the print kit does
+([Rebuilding the kit](#rebuilding-the-kit)). `render.py --still 12 --out head.png` draws one moment.
 
 ## Parts to print (one robot)
+
+17 binary STL files in millimetres, 23 pieces for one robot, 117 cm³ of material.
 
 | File | Qty | Where | Size (mm) | Volume (cm³) |
 |---|---|---|---|---|

@@ -1,0 +1,6 @@
+# render.py: Blender's renderer as a Python module. Blender 4.5 needs Python 3.11.
+bpy==4.5.18
+numpy<2
+Pillow>=10.1
+opencv-python-headless<4.12
+imageio-ffmpeg>=0.6

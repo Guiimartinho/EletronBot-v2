@@ -1,6 +1,6 @@
-# Status: 3D-print kit
+# Status: CAD model
 
-## Verified
+## Print kit: verified
 
 - **Complete.** The export holds 18 parts grouped as fabricated ("加工件"); all 18
   are in the kit, and `build_print_kit.py` stops if one goes missing or a new one
@@ -15,7 +15,7 @@
 - **Readable files.** The binary files were also read with an independent reader
   (numpy): the header counts match the file sizes, the stored normals follow the
   vertex order, and the parts are centred and stand at Z = 0.
-- **Reproducible.** `python -m pytest 4.CAD-Model/tests` (28 tests) checks every file
+- **Reproducible.** `4.CAD-Model/tests/test_print_kit.py` (28 tests) checks every file
   against the manifest. When the export is present, it also rebuilds the kit and
   compares it byte for byte.
 
@@ -61,3 +61,37 @@ The pairs that do have separate files:
   from a build. The model has no fasteners besides the push-rod screw, so small
   screws for the shells are not listed.
 - **Print orientation** is the assembly orientation, not chosen for printing.
+
+## Animation: verified
+
+Checked by `4.CAD-Model/tests/test_animation.py`, in the CI:
+
+- **The joints** stay in the ranges of the firmware's table and go from end to end of
+  each.
+- **The axes.** In the CAD model, the shoulder's bearing, 12-tooth gear, push-rod screw and stop
+  are centred on the shoulder axis taken from the author's Electron Studio, within
+  0.05 mm.
+- **The mechanism.** 30° of roll push the rod by 2.0 mm, which takes 11° of the roll servo; the
+  firmware gives that servo 12°. The gears turn opposite ways, by 12 to 16 teeth.
+- **The boards.** The KiCad boards put the microSD socket, the STM32, the USB-C and the
+  FFC connector where the CAD assembly has them, within 0.2 mm.
+- **The raised arms** clear the head with 15° of roll or more, for any pitch of the head.
+
+Clearance between the arm's shells and the head's, in mm, with the head level (negative: the
+arm is in the head). Nodding by 15° changes it by up to 1 mm.
+
+| Pitch | Roll 0° | 5° | 10° | 15° | 20° | 25° | 30° |
+|---|---|---|---|---|---|---|---|
+| 120° | 5.5 | 6.5 | 7.6 | 8.7 | 9.7 | 10.7 | 11.5 |
+| 130° | 2.4 | 3.9 | 5.4 | 6.9 | 8.4 | 9.7 | 10.9 |
+| 140° | -0.6 | 1.3 | 3.2 | 5.1 | 7.0 | 8.8 | 10.3 |
+| 150° | -1.5 | -0.9 | 1.5 | 3.7 | 5.9 | 8.0 | 9.8 |
+| 160° | -1.5 | -1.5 | 0.4 | 2.9 | 5.3 | 7.6 | 9.6 |
+| 170° | -2.0 | -1.5 | 0.0 | 2.6 | 5.1 | 7.5 | 9.7 |
+| 180° | -2.1 | -1.5 | 0.0 | 2.6 | 5.1 | 7.5 | 9.7 |
+
+## Animation: not verified
+
+- It shows the CAD model, not the robot: play in the gears, the cables between body and head, and
+  the servos' real ends of travel are not in it.
+- `render.py` ran on Windows 10 with an RTX 5080; it is written for Linux too.

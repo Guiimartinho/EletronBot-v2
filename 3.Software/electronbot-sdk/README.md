@@ -132,6 +132,10 @@ with Robot() as bot:
   where it was. The numbering is the original firmware's; the comments of the
   original AutoHotkey demos swap j3 and j5 (j3 "right arm lift").
 
+  Above 130 degrees of pitch, keep an arm opened by 15 degrees of roll or more: in
+  the CAD model a closed one reaches into the head (by 2 mm at 180). Neither the
+  firmware nor the SDK checks it.
+
 ### Which robot
 
 `eb_connect(bot, where)`, `Robot(where)` and `electronbot-cli --robot where`
