@@ -74,6 +74,10 @@ RUN pip install --no-cache-dir -q aiohttp segno paho-mqtt psutil icalendar recur
  && apt-get install -y -qq --no-install-recommends nodejs mosquitto \
  && rm -rf /var/lib/apt/lists/*
 
+# What imgtool uses, the bootloader's tool (MCUboot, in the Zephyr workspace) that makes the
+# head's update file.
+RUN pip install --no-cache-dir -q cbor2 cryptography
+
 # Check the tools (with a throw-away home: tools write their settings there).
 RUN export HOME=/tmp && cmake --version | head -1 && west --version && dtc --version \
  && "$(find "$ZEPHYR_SDK_INSTALL_DIR" -name arm-zephyr-eabi-gcc -type f | head -1)" --version | head -1 \
