@@ -1,6 +1,7 @@
 *** Comments ***
 The head firmware for the real board with a microSD card (tests/card/make_card.py) in the
-emulated STM32F405's SDIO: it reads it with DMA, 4 bits at a time, and shows its clips.
+emulated STM32F405's SDIO: it reads it with DMA, 4 bits at a time, and shows its clips. It
+writes to it in the same way.
 
 Run: renode-test --variable ELF:path/to/zephyr.elf --variable CARD:path/to/card.img card.robot
 
@@ -30,8 +31,8 @@ Shows One Of Them
     Write Line To Uart    eb card nobody
     Wait For Line On Uart    no such clip
     Write Line To Uart    eb card wave
-    # Its three pictures stay for 0.9 s.
-    Test If Uart Is Idle    4
+    # Its three pictures stay for 0.9 s, and nothing is wrong with them.
+    Should Not Be On Uart    <wrn>    timeout=4
     Write Line To Uart    eb card
     Wait For Line On Uart    the last one: 230 KB at \\d+ KB/s    treatAsRegex=true
     Write Line To Uart    eb face
@@ -43,3 +44,18 @@ Leaves A File That Is Not A Clip
     Wait For Line On Uart    not a clip
     Write Line To Uart    eb face
     Wait For Line On Uart    neutral: \\d+ pictures    treatAsRegex=true
+
+Writes To It And Reads It Back
+    Requires    mounted
+    Write Line To Uart    eb card test
+    Wait For Line On Uart    ok: 64 KB written at \\d+ KB/s, and read back at \\d+ KB/s    treatAsRegex=true
+    # What was there is as it was.
+    Write Line To Uart    eb card
+    Wait For Line On Uart    a card of 7 MB, 7 MB free; its clips:
+    Wait For Line On Uart    other: 1
+    Wait For Line On Uart    near: 2
+    Wait For Line On Uart    wave: 1
+    Write Line To Uart    eb card wave
+    Should Not Be On Uart    <wrn>    timeout=4
+    Write Line To Uart    eb card
+    Wait For Line On Uart    the last one: 230 KB at \\d+ KB/s    treatAsRegex=true

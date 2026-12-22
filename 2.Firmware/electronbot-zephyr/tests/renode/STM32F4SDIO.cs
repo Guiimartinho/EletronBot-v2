@@ -1,5 +1,7 @@
 // The STM32F405's SDIO on Renode: the model of the STM32F7's SDMMC, which is almost the
 // same, with what the F4's driver needs of it and that one leaves out.
+using System;
+using System.Collections.Generic;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 
@@ -11,17 +13,50 @@ namespace Antmicro.Renode.Peripherals.SD
         {
         }
 
-        // A command that expects no answer is sent, whether there is a card or not.
         void IDoubleWordPeripheral.WriteDoubleWord(long offset, uint value)
         {
-            WriteDoubleWord(offset, value);
-            if(offset == Command)
+            if(offset == Fifo)
             {
-                sentToNobody = RegisteredPeripheral == null && (value & WaitForResponse) == 0;
+                toCard.Enqueue(value);
+                WriteCard();
+                return;
             }
-            else if(offset == ClearFlags && (value & CommandSent) != 0)
+            WriteDoubleWord(offset, value);
+            switch(offset)
             {
-                sentToNobody = false;
+            case Command:
+                // One that expects no answer is sent, whether there is a card or not.
+                sentToNobody = RegisteredPeripheral == null && (value & WaitForResponse) == 0;
+                break;
+            case DataControl:
+                if((value & (DataEnable | FromCard)) == DataEnable)
+                {
+                    left = ReadDoubleWord(DataLength);
+                    WriteCard();
+                }
+                break;
+            case ClearFlags:
+                sentToNobody &= (value & CommandSent) == 0;
+                written &= (value & DataEnd) == 0;
+                break;
+            }
+            // Whatever was written may have changed what the interrupt line depends on.
+            if(written && (ReadDoubleWord(Mask) & DataEnd) != 0)
+            {
+                IRQ.Set(true);
+            }
+        }
+
+        // The base class wants to know how much there is to write before the command. The
+        // F4's driver says it after it, and by then Renode's DMA has already brought all the
+        // data: so it waits here, and goes to the card from here.
+        private void WriteCard()
+        {
+            while(left > 0 && toCard.Count > 0)
+            {
+                RegisteredPeripheral?.WriteData(BitConverter.GetBytes(toCard.Dequeue()));
+                left -= 4;
+                written = left == 0;
             }
         }
 
@@ -34,6 +69,10 @@ namespace Antmicro.Renode.Peripherals.SD
                 if(sentToNobody)
                 {
                     value = (value & ~CommandTimeout) | CommandSent;
+                }
+                if(written)
+                {
+                    value |= DataEnd;
                 }
                 if((value & ReceiveFifoEmpty) == 0)
                 {
@@ -61,10 +100,19 @@ namespace Antmicro.Renode.Peripherals.SD
         }
 
         private bool sentToNobody;
+        private readonly Queue<uint> toCard = new Queue<uint>();
+        private uint left;              // bytes that the card waits for
+        private bool written;           // it got them all
 
         private const long Command = 0x0C;
+        private const long DataLength = 0x28;
+        private const long DataControl = 0x2C;
         private const long Status = 0x34;
         private const long ClearFlags = 0x38;
+        private const long Mask = 0x3C;
+        private const long Fifo = 0x80;
+        private const uint DataEnable = 1u << 0;
+        private const uint FromCard = 1u << 1;
         private const uint WaitForResponse = 3u << 6;
         private const uint CommandTimeout = 1u << 2;
         private const uint CommandSent = 1u << 7;
