@@ -29,6 +29,7 @@
 #include "gc9a01_emul.h"
 #include "host.h"
 #include "legacy_reference.h"
+#include "sdk_link.h"
 #include "servo_emul.h"
 
 static struct eb_robot robot;
@@ -462,7 +463,36 @@ ZTEST(head, test_13_missing_servo_does_not_stop_the_stream)
 	zassert_true(robot.online[2]);
 }
 
-ZTEST(head, test_14_save_the_lcd_image)
+/* The host SDK's own protocol code (3.Software/electronbot-sdk) as the PC:
+ * its frames reach the LCD and its set-points the servos, with nothing for
+ * the firmware to drop, and it reads the joints back a frame later. */
+ZTEST(head, test_14_the_host_sdk_drives_the_robot)
+{
+	static const float model[6] = { -10.0f, 25.0f, 120.0f, 5.0f, -15.0f, 60.0f };
+	struct eb_stream_stats before, after;
+	float measured[6];
+
+	eb_stream_get_stats(&before);
+	draw_face(frame, 0, 12, 60);
+	zassert_equal(sdk_send_frame(frame, model, true, measured), 0);
+	zassert_equal(sdk_send_frame(frame, model, true, measured), 0);
+	k_msleep(50);
+
+	zassert_mem_equal(gc9a01_emul()->ram, frame, sizeof(frame));
+	for (int j = 0; j < EB_JOINT_COUNT; j++) {
+		struct servo_emul_state *s = servo_emul(eb_joints[j].i2c_addr);
+
+		zassert_true(s->enabled, "joint %d motor", j + 1);
+		zassert_within(s->setpoint, eb_joint_model_to_servo(&eb_joints[j], model[j]),
+			       0.001f, "joint %d set-point", j + 1);
+		zassert_within(measured[j], model[j], 0.01f, "joint %d telemetry", j + 1);
+	}
+	eb_stream_get_stats(&after);
+	zassert_equal(after.bad_chunks, before.bad_chunks);
+	zassert_equal(after.resyncs, before.resyncs);
+}
+
+ZTEST(head, test_15_save_the_lcd_image)
 {
 	static const float model[6] = { 0 };
 	uint8_t extra[EB_EXTRA_BYTES];
