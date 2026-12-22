@@ -3,7 +3,7 @@ Python for when the SDK is not built.
 
 A link takes one frame at a time (the display's image and the six set-points) and says
 where the joints are. It belongs to one thread, the engine's; what it says of the card in the
-robot's head, and does with it, is for any other.
+robot's head, and does with it, and a new firmware are for any other.
 """
 
 from __future__ import annotations
@@ -23,10 +23,11 @@ class LinkError(RuntimeError):
     """The robot cannot be opened, or stopped answering. The message says why."""
 
 
-class CardError(LinkError):
-    """The robot could not do something with its card. `note` is why in one of the page's
-    words, if there is one: "no_card", "card_full", "old_firmware" (it knows of no card) or
-    "no_robot"."""
+class Refused(LinkError):
+    """The robot could not do what it was asked. `note` is why in one of the page's words, if
+    there is one. Of its card: "no_card", "card_full" or "old_firmware" (it knows of none). Of a
+    new firmware: "not_firmware", "no_bootloader" (it takes none), "went_back" (to the old one)
+    or "not_back" (since it restarted). Of anything: "no_robot"."""
 
     def __init__(self, message: str, note: str = ""):
         super().__init__(message)
@@ -45,12 +46,15 @@ class SdkLink:
     what it noticed around it, as electronbot.Robot.senses() has it: None if it does not say."""
 
     def __init__(self, where: str, library: str | None = None):
-        electronbot = sdk.module("electronbot")
+        self.sdk = electronbot = sdk.module("electronbot")
+        self.library = library
         self.error_type = electronbot.RobotError
-        self.notes = {electronbot.ERR_NO_CARD: "no_card", electronbot.ERR_CARD_FULL: "card_full",
-                      electronbot.ERR_NOT_SUPPORTED: "old_firmware"}
+        self.card_notes = {electronbot.ERR_NO_CARD: "no_card", electronbot.ERR_CARD_FULL: "card_full",
+                           electronbot.ERR_NOT_SUPPORTED: "old_firmware"}
+        self.update_notes = {electronbot.ERR_INVALID: "not_firmware", electronbot.ERR_NOT_SUPPORTED: "no_bootloader",
+                             electronbot.ERR_FIRMWARE: "went_back", electronbot.ERR_TIMEOUT: "not_back"}
         self.quiet = threading.Condition()
-        self.talking = 0            # how many threads talk with the robot of its card
+        self.talking = 0            # how many threads talk with the robot of its card or its firmware
         self.where = where
         self.emulated = where == EMULATED
         self.detail = "electronbot-sdk " + electronbot.version(library)
@@ -61,6 +65,7 @@ class SdkLink:
             self.bot.set_hold(HOLD)
         except electronbot.RobotError as e:
             raise LinkError(str(e)) from None
+        self.firmware = self._version()
 
     def send(self, rgb, pose: dict[str, float], motors: bool) -> dict[str, float]:
         """Send a frame; the joints as the robot last reported them."""
@@ -80,21 +85,21 @@ class SdkLink:
         self.bot.loopback_notice(event)
 
     def close(self) -> None:
-        self.bot.disconnect()               # a clip on its way ends here
+        self.bot.disconnect()               # a clip on its way, or an update, ends here
         with self.quiet:
             self.quiet.wait_for(lambda: not self.talking)
             self.bot.close()
 
-    # ------------------------------------------------ its card, from any thread
+    # -------------------------------- its card and its firmware, from any thread
 
-    def _talk(self, run):
+    def _talk(self, run, notes=None):
         """The frames go on meanwhile, and the robot is not closed until this ends."""
         with self.quiet:
             self.talking += 1
         try:
             return run()
         except self.error_type as e:
-            raise CardError(str(e), self.notes.get(e.code, "")) from None
+            raise Refused(str(e), (notes or self.card_notes).get(e.code, "")) from None
         finally:
             with self.quiet:
                 self.talking -= 1
@@ -114,12 +119,32 @@ class SdkLink:
     def remove_clip(self, name: str) -> None:
         self._talk(lambda: self.bot.remove_clip(name))
 
+    def _version(self) -> str:
+        """The version of its firmware; "" if it does not say, as the original one."""
+        try:
+            return self._talk(self.bot.firmware)
+        except Refused:
+            return ""
+
+    def firmware_in(self, data: bytes) -> str:
+        """The version of the firmware in the bytes of a file."""
+        try:
+            return self.sdk.firmware_version(data, self.library)
+        except ValueError as e:
+            raise Refused(str(e), "not_firmware") from None
+
+    def update(self, data: bytes) -> None:
+        """Put a new firmware in the robot, and wait until it runs it, or does not. It restarts:
+        no frame goes out meanwhile."""
+        self._talk(lambda: self.bot.update(data), self.update_notes)
+        self.firmware = self._version()
+
     @property
     def sending(self) -> float | None:
-        """How much of the clip that another thread sends has gone, 0 to 1."""
+        """How much of the clip or the firmware that another thread sends has gone, 0 to 1."""
         try:
             return self._talk(lambda: self.bot.sending)
-        except CardError:                   # it is closed
+        except Refused:                     # it is closed
             return None
 
 
@@ -130,6 +155,7 @@ class PythonLink:
 
     def __init__(self):
         self.where, self.emulated, self.detail = EMULATED, True, "without the SDK"
+        self.firmware = ""
         self.trouble: dict[str, str] = {}
         self.senses = {"event": None, "count": 0, "held": False, "accel": [0.0, 0.0, 1.0], "gestures": True, "motion": True}
         self.at = dict.fromkeys(NAMES, 0.0)
@@ -163,12 +189,15 @@ class PythonLink:
 
     def send_clip(self, name: str, data: bytes) -> None:
         if len(data) > 1024 * self.card()["free"]:
-            raise CardError(f"the card is full: {name}", "card_full")
+            raise Refused(f"the card is full: {name}", "card_full")
         self.files[name] = bytes(data)
 
     def remove_clip(self, name: str) -> None:
         if self.files.pop(name, None) is None:
-            raise CardError(f"no such clip on the card: {name}")
+            raise Refused(f"no such clip on the card: {name}")
+
+    def firmware_in(self, data: bytes) -> str:
+        raise Refused("this robot has no firmware: it is emulated without the SDK, which is not built")
 
 
 def sdk_library(path: str | None = None) -> str | None:

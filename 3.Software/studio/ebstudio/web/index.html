@@ -18,6 +18,12 @@
     <p id="link-detail"></p>
     <button type="button" data-where="usb" data-i18n="use_usb"></button>
     <button type="button" data-where="loopback" data-i18n="use_emulated"></button>
+    <button type="button" id="firmware-new" data-i18n="new_firmware"></button>
+    <input type="file" id="firmware-file" accept=".bin" hidden>
+    <div id="firmware-going" class="new" hidden>
+      <p id="firmware-doing"></p>
+      <progress max="100" aria-labelledby="firmware-doing"></progress>
+    </div>
   </div>
   <button type="button" id="door" class="chip" popovertarget="door-menu" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.6"/><path d="M7 12.3h2"/></svg><span data-i18n="phone"></span></button>
   <div id="door-menu" class="menu" popover>

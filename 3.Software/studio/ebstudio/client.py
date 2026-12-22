@@ -84,6 +84,12 @@ class Client:
         `timeout` in Client()."""
         return json.loads(self.request("POST", "/api/clips?" + urlencode({"event": event, "title": title}), data))["name"]
 
+    def update(self, data: bytes) -> str:
+        """Put a new firmware in the robot, from the bytes of its file; the version it runs then.
+        It takes half a minute, or some if the robot goes back to the old one: it needs a
+        longer `timeout` in Client(), such as 300."""
+        return json.loads(self.request("POST", "/api/firmware", data))["version"]
+
     def preview(self, jpeg: bytes) -> None:
         """Show what a camera sees in a corner of the page, only on the Studio's own computer."""
         self.request("POST", "/api/preview", jpeg)

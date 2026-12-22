@@ -556,6 +556,36 @@ async function keep(file, title) {
   }
 }
 
+// ------------------------------------------------------ the robot's firmware
+
+let updating = false;       // this page gives it a new one
+
+/** How a new firmware is doing, whoever sends it. */
+function showUpdate() {
+  const { robot, update, here } = state;
+  const going = updating || update != null;
+  const percent = Math.round((update?.sent ?? 0) * 100);
+  const words = { version: update?.version, n: percent };
+  $('firmware-new').hidden = going || !here || !robot.firmware;
+  $('firmware-going').hidden = !going;
+  $('firmware-doing').textContent = percent === 100 ? t('update_restarts', words) : percent ? t('update_going', words) : t('preparing');
+  const bar = $('firmware-going').querySelector('progress');
+  if (percent && percent < 100) bar.value = percent;
+  else bar.removeAttribute('value');
+}
+
+async function updateFirmware(file) {
+  updating = true;
+  showUpdate();
+  try {
+    const { version } = await api.http('POST', 'firmware', file);
+    toast(t('updated', { version }));
+  } finally {
+    updating = false;
+    showUpdate();
+  }
+}
+
 // ------------------------------------------------------------- everything
 
 const shown = {};
@@ -567,7 +597,7 @@ function changed(what, value) {
 }
 
 function showState() {
-  const { robot, motors, move, recording } = state;
+  const { robot, motors, move, recording, update } = state;
   view.setPose(state.joints);
   showJoints();
   if (changed('motors', motors)) {
@@ -598,7 +628,8 @@ function showState() {
     $('record').classList.toggle('on', recording != null);
     $('record').lastElementChild.textContent = recording == null ? t('record') : `${t('recording')} (${recording.toFixed(1)} s)`;
   }
-  const label = robot.connected ? t(robot.emulated ? 'emulated' : 'usb') : t('no_robot');
+  if (changed('update', `${update && Math.round(update.sent * 100)}|${update?.version}|${robot.firmware}`)) showUpdate();
+  const label = update ? t('updating') : robot.connected ? t(robot.emulated ? 'emulated' : 'usb') : t('no_robot');
   if (changed('robot', `${label}|${robot.error}|${robot.detail}`)) {
     $('link').className = `chip ${robot.connected ? 'on' : 'bad'}`;
     $('link-text').textContent = label;
@@ -606,7 +637,8 @@ function showState() {
   if (changed('here', state.here)) $('door').hidden = !state.here;        // another device does not let others in
   if (changed('door', state.door)) showDoor();
   if ($('link-menu').matches(':popover-open')) {
-    $('link-detail').textContent = robot.connected ? `${robot.detail}, ${t('fps', { n: state.fps })}` : robot.error;
+    const about = [robot.firmware && t('firmware', { version: robot.firmware }), robot.detail, t('fps', { n: state.fps })];
+    $('link-detail').textContent = robot.connected ? about.filter(Boolean).join(', ') : robot.error;
   }
 }
 
@@ -771,6 +803,11 @@ $('picture').addEventListener('change', ({ target }) => {
 });
 $('clip-file').addEventListener('change', ({ target }) => {
   if (target.files[0]) attempt(keep(target.files[0], target.files[0].name));
+  target.value = '';
+});
+$('firmware-new').addEventListener('click', () => $('firmware-file').click());
+$('firmware-file').addEventListener('change', ({ target }) => {
+  if (target.files[0]) attempt(updateFirmware(target.files[0]));
   target.value = '';
 });
 $('clip-now').addEventListener('click', () => attempt(keep(undefined, state.picture ? '' : faceName(state.face))));
