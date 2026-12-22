@@ -1,0 +1,4 @@
+# ElectronBot Studio (Python 3.10 or later, Windows and Linux)
+aiohttp>=3.10
+numpy
+pillow>=10

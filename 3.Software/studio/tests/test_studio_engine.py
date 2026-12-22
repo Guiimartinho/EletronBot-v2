@@ -1,0 +1,394 @@
+"""The engine, on an emulated robot and with a clock moved by hand, and the face it draws."""
+import io
+import time
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from ebstudio import faces, joints, link
+from ebstudio.engine import FPS, Engine, Picture
+from ebstudio.faces import LOOKS, Face
+from ebstudio.link import LinkError, PythonLink
+from ebstudio.moves import Library, Move
+
+REST = dict.fromkeys(joints.NAMES, 0.0)
+
+
+class RealRobot(PythonLink):
+    """A robot as if on USB: its joints were left somewhere, and it can be unplugged."""
+
+    def __init__(self, at=None):
+        super().__init__()
+        self.where, self.emulated = "usb", False
+        self.at.update(at or {})
+        self.sent, self.dead, self.closed = [], False, False
+
+    def send(self, rgb, pose, motors):
+        if self.dead:
+            raise LinkError("the robot was unplugged")
+        self.sent.append((dict(pose), motors))
+        return super().send(rgb, pose, motors)
+
+    def close(self):
+        self.closed = True
+
+
+def png(color=(200, 10, 10), size=(300, 200), mode="RGB"):
+    out = io.BytesIO()
+    Image.new(mode, size, color).save(out, "PNG")
+    return out.getvalue()
+
+
+# ------------------------------------------------------------------ joints
+
+
+def test_the_emulated_robot_is_ready(bench):
+    state = bench.run(0.5)
+    assert state["robot"] == {"connected": True, "where": "loopback", "emulated": True, "detail": "without the SDK",
+                              "error": ""}
+    assert state["motors"] and state["joints"] == REST and state["move"] is None
+    assert state["fps"] == pytest.approx(FPS, abs=0.2)
+
+
+def test_joints_go_where_they_are_sent(bench):
+    bench.engine.set_joints({"body": 45, "head": 99})
+    state = bench.run(1.2)
+    assert state["target"]["head"] == state["joints"]["head"] == 15     # its range
+    assert state["joints"]["body"] == 45
+    bench.engine.center()
+    assert bench.run(1.2)["joints"] == REST
+    for bad in ({"nose": 1}, {"head": "up"}, {"head": True}, {"head": float("inf")}):
+        with pytest.raises(ValueError):
+            bench.engine.set_joints(bad)
+
+
+def test_the_page_shows_the_pose_a_raised_arm_will_have(bench):
+    bench.engine.set_joints({"right_pitch": 170})
+    state = bench.run(1.5)
+    assert state["target"]["right_roll"] == state["joints"]["right_roll"] == 15
+    bench.engine.set_joints({"right_pitch": 0})
+    assert bench.run(1.5)["joints"] == REST
+
+
+def test_a_real_robot_stays_limp_until_told(new_bench):
+    robot = RealRobot({"body": 50, "left_pitch": 90})
+    bench = new_bench(link=robot)
+    state = bench.run(0.5)
+    assert not state["motors"] and not any(motors for _, motors in robot.sent)
+    assert state["joints"]["body"] == 50
+    robot.at["body"] = 30                       # moved by hand
+    bench.run(0.2)
+    with pytest.raises(ValueError, match="motors are off"):
+        bench.engine.play(Library().get("yes"))
+    bench.engine.set_motors(True)
+    bench.run(0.3)
+    # It holds the position it was left in: nothing jumps.
+    held = [pose for pose, motors in robot.sent if motors]
+    assert held and all(p["body"] == 30 and p["left_pitch"] == 90 for p in held)
+    bench.engine.set_motors(False)
+    bench.run(0.1)
+    assert robot.sent[-1][1] is False
+
+
+def test_unplugged_and_plugged_in_again(new_bench):
+    robot = RealRobot()
+    bench = new_bench(link=robot)
+    bench.engine.set_motors(True)
+    bench.engine.play(Library().get("dance"))
+    bench.run(0.5)
+    robot.dead = True
+    state = bench.run(0.1)
+    assert state["robot"]["connected"] is False and state["robot"]["error"] == "the robot was unplugged"
+    assert not state["motors"] and state["move"] is None and robot.closed
+    bench.engine.set_motors(True)               # nothing to turn on
+    assert not bench.run(0.1)["motors"]
+    robot.dead = False
+    assert not bench.run(1.0)["robot"]["connected"]
+    state = bench.run(1.5)                      # it tries again every two seconds
+    assert state["robot"]["connected"] and not state["motors"]
+
+
+def test_no_robot_there():
+    now = [0.0]
+    tries = []
+
+    def opener(where, library):
+        tries.append(where)
+        raise LinkError("no robot found")
+
+    engine = Engine("usb", clock=lambda: now[0], opener=opener)
+    for _ in range(3 * FPS):
+        engine.tick(now[0])
+        now[0] += 1 / FPS
+    assert tries == ["usb", "usb"]
+    assert engine.state()["robot"]["error"] == "no robot found"
+    engine.connect("loopback")
+    with pytest.raises(ValueError):
+        engine.connect("bluetooth")
+    engine.tick(now[0])
+    assert tries[-1] == "loopback"
+
+
+def test_it_goes_home_when_it_stops():
+    robot = RealRobot()
+    engine = Engine("usb", opener=lambda where, library: robot)
+    engine.start()
+    deadline = time.monotonic() + 5
+    while not engine.state()["robot"]["connected"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    engine.set_motors(True)
+    engine.set_joints({"body": 20})
+    time.sleep(0.6)
+    assert engine.state()["joints"]["body"] > 5
+    engine.stop()
+    assert robot.closed and robot.at == REST
+    assert robot.sent[-1][1] is False                       # and lets go
+    assert not robot.shown.any()                            # with the display dark
+
+
+# ------------------------------------------------------------------- moves
+
+
+def test_a_move_from_start_to_end(bench):
+    bench.engine.set_joints({"left_roll": 12})
+    bench.run(0.5)
+    bench.engine.show("sad")
+    bench.engine.play(Library().get("yes"))
+    seen = [bench.run(ticks=1) for _ in range(round(2.0 * FPS))]
+    heads = [s["joints"]["head"] for s in seen]
+    assert max(heads) == pytest.approx(10, abs=0.6) and min(heads) == pytest.approx(-13, abs=0.6)
+    assert {s["face"] for s in seen[5:30]} == {"happy"}     # the move's
+    last = seen[-1]
+    assert last["move"] is None and last["face"] == "sad"   # and then the one there was
+    assert last["joints"] == {**REST, "left_roll": 12}      # a joint the move does not have stays
+
+
+def test_it_goes_to_the_start_of_the_move_first(bench):
+    bench.engine.set_joints({"body": -90, "left_pitch": 170})
+    bench.run(1.5)
+    bench.engine.play(Library().get("wave"))
+    before = bench.engine.mover.at
+    for _ in range(round(1.5 * FPS)):
+        state = bench.run(ticks=1)
+        now = bench.engine.mover.at
+        for joint in ("body", "left_pitch", "right_pitch"):
+            assert abs(now[joint] - before[joint]) <= joints.SPEED[joint] / FPS + 1e-6
+        before = now
+    assert 0.3 < state["move"]["t"] < 1.3
+
+
+def test_loop_pause_seek_and_stop(bench):
+    engine = bench.engine
+    march = Library().get("march")
+    engine.play(march)
+    assert bench.run(3.0)["move"]["t"] < march.duration     # it repeats
+    engine.pause()
+    t = bench.run(0.1)["move"]["t"]
+    assert bench.run(0.5)["move"]["t"] == t and bench.engine.state()["move"]["paused"]
+    engine.pause(False)
+    engine.seek(0.9)
+    state = bench.run(0.35)
+    assert state["move"]["t"] >= 0.9 or state["move"]["t"] < 0.3
+    engine.stop_move()
+    held = bench.run(0.1)
+    assert held["move"] is None
+    assert bench.run(0.5)["joints"] == pytest.approx(held["joints"], abs=8)
+    engine.play(march, loop=False, start=1.1)
+    assert bench.run(0.8)["move"] is None                   # once, from near its end
+
+
+def test_moving_a_joint_ends_the_move(bench):
+    bench.engine.play(Library().get("dance"))
+    bench.run(0.6)
+    bench.engine.set_joints({"head": 5})
+    state = bench.run(0.5)
+    assert state["move"] is None and state["joints"]["head"] == 5
+
+
+def test_recording(bench):
+    engine = bench.engine
+    assert engine.state()["recording"] is None
+    engine.record(True)
+    engine.set_joints({"body": 30})
+    state = bench.run(1.0)
+    assert state["recording"] == pytest.approx(1.0, abs=0.1)
+    engine.show("happy")
+    bench.run(0.5)
+    move = engine.record(False, "Turn")
+    assert (move.name, move.title) == ("turn", "Turn")
+    assert set(move.tracks) == {"body"} and move.pose(9)["body"] == 30
+    assert [name for _, name in move.faces] == ["neutral", "happy"]
+    with pytest.raises(ValueError, match="nothing"):
+        engine.record(False)
+
+
+# -------------------------------------------------------------------- face
+
+
+def test_every_expression_is_different():
+    pictures = {name: Face.portrait(name) for name in LOOKS}
+    for name, image in pictures.items():
+        assert image.shape == (240, 240, 3) and image.dtype == np.uint8
+        assert 400 < (image.max(axis=2) > 128).sum() < 20000, name
+        assert not image[:4].any() and not image[-4:].any()
+    names = list(pictures)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            assert np.abs(pictures[a].astype(int) - pictures[b]).mean() > 0.35, (a, b)
+    red, green, blue = pictures["love"].reshape(-1, 3).max(axis=0)
+    assert red > 200 and green < 120
+
+
+def lit(image):
+    return (image.max(axis=2) > 128)
+
+
+def test_the_eyes_look_blink_and_change():
+    face = Face(seed=3)
+    face.next_blink = 1e9
+
+    def settle(t0):
+        for i in range(20):
+            image = face.render(t0 + i / 30)
+        return image
+
+    def middle(image):
+        """Of the eye on the left of the display."""
+        columns = lit(image).any(axis=0)
+        start = int(np.argmax(columns))
+        end = start + int(np.argmin(columns[start:]))
+        ys, xs = np.nonzero(lit(image)[:, start:end])
+        return start + xs.mean(), ys.mean()
+
+    x0, y0 = middle(settle(1))
+    face.look(1, 1)
+    x1, y1 = middle(settle(2))
+    assert x1 - x0 == pytest.approx(faces.GAZE_X, abs=2) and y1 - y0 == pytest.approx(faces.GAZE_Y, abs=2)
+    face.look(-9, 0)                            # beyond the edge: as far as they go
+    assert x0 - middle(settle(3))[0] == pytest.approx(faces.GAZE_X, abs=2)
+    face.look(0, 0)
+    wide = lit(settle(4)).sum()
+    face.blink(5.0)
+    assert lit(face.render(5.0 + faces.BLINK / 2)).sum() < 0.35 * wide
+    assert lit(face.render(5.0 + faces.BLINK * 1.2)).sum() > 0.9 * wide
+    # From one expression to the next there is no jump.
+    face.show("surprised", 6.0)
+    frames = [face.render(6.0 + i / 60).astype(int) for i in range(30)]
+    assert max(np.abs(a - b).mean() for a, b in zip(frames, frames[1:])) < 12
+    with pytest.raises(ValueError, match="unknown expression"):
+        face.show("bored", 7.0)
+
+
+def test_it_blinks_by_itself(bench):
+    dark = 0
+    for _ in range(12 * FPS):
+        bench.run(ticks=1)
+        dark += lit(bench.engine.image).sum() < 4000
+    assert 1 <= dark <= 60
+
+
+def test_an_expression_for_a_while(bench):
+    bench.engine.show("happy")
+    bench.engine.show("surprised", seconds=1)
+    assert bench.run(0.5)["face"] == "surprised"
+    state = bench.run(0.8)
+    assert state["face"] == state["expression"] == "happy"
+    with pytest.raises(ValueError):
+        bench.engine.show("bored")
+
+
+def test_the_eyes_colour_and_the_voice(bench):
+    engine = bench.engine
+    engine.set_color("#20ff40")
+    assert bench.run(0.1)["color"] == "#20ff40"
+    assert engine.image.reshape(-1, 3).max(axis=0).tolist() == [32, 255, 64]
+    engine.show("love")                         # keeps its own
+    bench.run(0.6)
+    assert engine.image[..., 0].max() == 255
+    engine.set_color(None)
+    engine.show("neutral")
+    bench.run(0.6)
+    engine.face.next_blink = 1e9
+    bench.run(0.5)
+    quiet = lit(engine.image).sum()
+    engine.speak(1.0)
+    bench.run(0.1)
+    assert lit(engine.image).sum() > quiet * 1.08
+    bench.run(0.5)                              # nothing more is said
+    assert lit(engine.image).sum() == pytest.approx(quiet, rel=0.05)
+    for bad in ("red", "#12345", 7):
+        with pytest.raises(ValueError):
+            engine.set_color(bad)
+
+
+def test_a_picture_on_the_display(bench):
+    engine = bench.engine
+    engine.show_picture(png())
+    assert bench.run(0.1)["picture"]
+    assert (engine.image == (200, 10, 10)).all()
+    engine.show("happy")                        # an expression takes it away
+    assert not bench.run(0.1)["picture"]
+    engine.show_picture(png(), seconds=0.5)
+    assert bench.run(0.3)["picture"] and not bench.run(0.5)["picture"]
+    engine.show_picture(png((0, 0, 255, 0), mode="RGBA"))   # transparent: black
+    bench.run(0.1)
+    assert not engine.image.any()
+    engine.clear_picture()
+    assert not bench.run(0.1)["picture"]
+    for bad in (b"", b"not an image", png()[:60]):
+        with pytest.raises(ValueError):
+            engine.show_picture(bad)
+
+
+def test_an_animation_keeps_its_time():
+    out = io.BytesIO()
+    colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+    first, *rest = [Image.new("RGB", (240, 240), c) for c in colors]
+    first.save(out, "GIF", save_all=True, append_images=rest, duration=[100, 200, 100], loop=0)
+    picture = Picture(out.getvalue())
+    shown = [tuple(picture.at(t)[120, 120]) for t in (0.0, 0.05, 0.15, 0.29, 0.35, 0.41, 0.75)]
+    assert shown == [colors[i] for i in (0, 0, 1, 1, 2, 0, 2)]
+
+
+# -------------------------------------------------------------------- link
+
+
+def test_the_robots_there_can_be(monkeypatch):
+    monkeypatch.delenv("ELECTRONBOT_ROBOT", raising=False)
+    monkeypatch.setattr(link, "sdk_library", lambda path=None: None)    # the SDK is not built
+    assert link.open_link().where == "loopback" and link.open_link("loopback").emulated
+    with pytest.raises(LinkError, match="not built"):
+        link.open_link("usb")
+    monkeypatch.setenv("ELECTRONBOT_ROBOT", "usb")
+    with pytest.raises(LinkError, match="not built"):
+        link.open_link()
+
+
+def test_with_the_sdk():
+    """The robot the SDK emulates gets what the engine sends, through the real protocol."""
+    if link.sdk_library() is None:
+        pytest.skip("the SDK library is not built")
+    robot = link.SdkLink("loopback")
+    try:
+        now = [0.0]
+        engine = Engine("loopback", clock=lambda: now[0], opener=lambda where, library: robot, seed=2)
+        engine.set_joints({"body": -30, "left_pitch": 60})
+        for _ in range(40):
+            engine.tick(now[0])
+            now[0] += 1 / FPS
+        assert engine.state()["joints"]["body"] == -30 and engine.state()["joints"]["left_pitch"] == 60
+        assert engine.state()["robot"]["detail"].startswith("electronbot-sdk ")
+        robot.bot.wait()
+        frame, extra = robot.bot.loopback_received()
+        assert frame == engine.image.tobytes() and extra[0] == 1
+        with pytest.raises(LinkError):
+            link.SdkLink("usb:FFFF:FFFF")
+    finally:
+        robot.close()
+
+
+def test_a_move_that_only_has_a_face(bench):
+    bench.engine.play(Move.from_dict({"title": "x", "keys": [{"t": 0, "face": "wink"}, {"t": 0.5, "face": "love"}]}))
+    assert bench.run(0.3)["face"] == "wink"
+    assert bench.run(0.6)["face"] == "neutral"

@@ -1,0 +1,6 @@
+{"format": 1, "name": "march", "title": "March", "loop": true,
+ "keys": [
+  {"t": 0, "joints": {"left_pitch": 0, "right_pitch": 0, "body": 0, "head": 0}, "face": "neutral"},
+  {"t": 0.3, "joints": {"left_pitch": 60, "right_pitch": -20, "body": -9, "head": 3}},
+  {"t": 0.9, "joints": {"left_pitch": -20, "right_pitch": 60, "body": 9, "head": -3}},
+  {"t": 1.2, "joints": {"left_pitch": 0, "right_pitch": 0, "body": 0, "head": 0}}]}
