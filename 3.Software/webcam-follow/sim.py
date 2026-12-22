@@ -1,11 +1,11 @@
 """An emulated ElectronBot, to run and test the app without hardware.
 
-SimRobot has the Robot class's interface and the SDK behaviour that the app
+SimRobot has the Robot class's interface and the behaviour that the app
 depends on:
-  - two frame buffers swapped at every sync(), as the SDK does, so a face
-    not set before every sync() shows black in every other frame;
-  - joints that move towards their set-points at a servo's speed, within
-    their limits, and report where they are (get_joints()).
+  - what was set stays set until it is set again, as with the SDK;
+  - joints that move towards their set-points at a servo's speed and report
+    where they are (get_joints()); a set-point outside its joint's range is
+    ignored, as the firmware does, and the joint stays where it was going.
 
 SimCamera renders what the robot's camera sees: a room around the robot and
 a person whose face follows a scripted path. The view turns with the
@@ -22,9 +22,9 @@ import cv2
 import numpy as np
 
 FACE_SIZE = 240
-# Joint limits (deg), j1..j6: head, left-arm-open, right-arm-lift,
-# right-arm-open, left-arm-lift, body-yaw.
-JOINT_LIMITS = ((-15, 15), (-30, 30), (-180, 180), (-30, 30), (-180, 180), (-90, 90))
+# The firmware's joint ranges (deg), j1..j6: head pitch, left arm roll, left
+# arm pitch, right arm roll, right arm pitch, body yaw.
+JOINT_LIMITS = ((-15, 15), (0, 30), (-20, 180), (0, 30), (-20, 180), (-90, 90))
 
 
 def _clamp(v, lo, hi):
@@ -37,17 +37,19 @@ class SimRobot:
         self.speed = speed          # joint speed (deg/s)
         self.connects = connects    # what connect() answers
         self.connected = False
+        self.error = ""
         self.enabled = False
         self.joints = [0.0] * 6     # measured angles (deg)
+        self.targets = [0.0] * 6    # where the joints are going (deg)
         self.syncs = 0
         self.shown = np.zeros((FACE_SIZE, FACE_SIZE, 3), np.uint8)   # on the display (RGB)
-        self._frames = [self.shown.copy(), self.shown.copy()]
-        self._targets = [[0.0] * 6, [0.0] * 6]
-        self._enable = [False, False]
-        self._write = 0
+        self._image = self.shown.copy()
+        self._setpoints = [0.0] * 6
+        self._enable = False
 
     def connect(self):
         self.connected = self.connects
+        self.error = "" if self.connected else "no robot (emulated)"
         return self.connected
 
     def disconnect(self):
@@ -59,23 +61,24 @@ class SimRobot:
     def set_face(self, image):
         if image.shape[:2] != (FACE_SIZE, FACE_SIZE):
             image = cv2.resize(image, (FACE_SIZE, FACE_SIZE), interpolation=cv2.INTER_AREA)
-        self._frames[self._write] = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        self._image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
     def set_pose(self, head=0.0, body=0.0, enable=True):
-        self._targets[self._write] = [float(head), 0.0, 0.0, 0.0, 0.0, float(body)]
-        self._enable[self._write] = bool(enable)
+        self._setpoints = [float(head), 0.0, 0.0, 0.0, 0.0, float(body)]
+        self._enable = bool(enable)
 
     def sync(self):
         if not self.connected:
+            self.error = "not connected (emulated)"
             return False
-        sent, self._write = self._write, 1 - self._write
-        self.shown = self._frames[sent]
-        self.enabled = self._enable[sent]
+        self.shown = self._image.copy()
+        self.enabled = self._enable
         if self.enabled:
             step = self.speed * self.dt
             for j, (lo, hi) in enumerate(JOINT_LIMITS):
-                target = _clamp(self._targets[sent][j], lo, hi)
-                self.joints[j] += _clamp(target - self.joints[j], -step, step)
+                if lo <= self._setpoints[j] <= hi:
+                    self.targets[j] = self._setpoints[j]
+                self.joints[j] += _clamp(self.targets[j] - self.joints[j], -step, step)
         self.syncs += 1
         return True
 
