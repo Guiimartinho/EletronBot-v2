@@ -26,7 +26,7 @@ results as an HTML report.
 - for the Studio, in their own layer: aiohttp, and Node.js to run its page's JavaScript in the tests;
 - for the host SDK, in their own layer: `libusb-1.0-0-dev` and `pkg-config`, and MinGW-w64 (C, Win32 threads) for the Windows build. The Windows build downloads the libusb source it pins (about 650 KB) once, into its build folder in `/work`.
 
-The `python` and `webcam` stages download the webcam app's face-detection model (YuNet, about 230 KB, pinned and checked against its SHA-256) once, into `/work/models`.
+The `python` and `webcam` stages download the webcam app's face-detection model (YuNet, about 230 KB) and the imitation's three networks (22 MB) once, into `/work/models`; all are pinned and checked against their SHA-256.
 
 The image takes about 3 GB, and the Zephyr workspace about 2 GB in its volume.
 
