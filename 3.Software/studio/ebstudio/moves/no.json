@@ -1,0 +1,8 @@
+{"format": 1, "name": "no", "title": "No", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"body": 0, "head": 0}, "face": "suspicious"},
+  {"t": 0.25, "joints": {"body": 20, "head": -4}},
+  {"t": 0.6, "joints": {"body": -20}},
+  {"t": 0.95, "joints": {"body": 18}},
+  {"t": 1.3, "joints": {"body": -14}},
+  {"t": 1.65, "joints": {"body": 0, "head": 0}}]}

@@ -33,12 +33,20 @@ Thumbs.db
 /3.Software/webcam-follow/models/*.onnx
 /3.Software/webcam-follow/models/*.part
 
+# Downloaded by 3.Software/mimic and 3.Software/voice-assistant
+/3.Software/mimic/models/
+/3.Software/voice-assistant/models/
+
 # A local west workspace for the Zephyr firmware (see 2.Firmware/electronbot-zephyr/west.yml)
 /2.Firmware/.west/
 /2.Firmware/zephyr/
 /2.Firmware/modules/
+/2.Firmware/bootloader/
 /2.Firmware/**/build/
 /2.Firmware/**/twister-out*/
 
 # KiCad boards exported in 3D (1.Hardware/kicad/tools/export_3d.py)
 /1.Hardware/kicad/3d/
+
+# Moves saved in the Studio
+/3.Software/studio/my-moves/

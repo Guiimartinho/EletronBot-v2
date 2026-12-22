@@ -1,0 +1,8 @@
+{"format": 1, "name": "look-around", "title": "Look around", "loop": true,
+ "keys": [
+  {"t": 0, "joints": {"body": 0, "head": 0}, "face": "curious"},
+  {"t": 0.8, "joints": {"body": 55, "head": 6}},
+  {"t": 1.5, "joints": {"body": 55, "head": -6}},
+  {"t": 2.7, "joints": {"body": -55, "head": 6}},
+  {"t": 3.4, "joints": {"body": -55, "head": -6}},
+  {"t": 4.3, "joints": {"body": 0, "head": 0}, "face": "neutral"}]}

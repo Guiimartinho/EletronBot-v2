@@ -1,0 +1,4 @@
+numpy
+scipy
+opencv-python-headless
+fast-simplification>=0.1.12

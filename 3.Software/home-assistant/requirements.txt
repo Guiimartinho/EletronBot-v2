@@ -1,0 +1,2 @@
+# The robot in Home Assistant (Python 3.10 or later, Windows and Linux)
+paho-mqtt>=2.1

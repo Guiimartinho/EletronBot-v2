@@ -1,2 +1,4 @@
 # Shell scripts run on Linux (the CI container): LF in every checkout.
 *.sh text eol=lf
+# Bundled by 3.Software/studio/tools/build_three.py
+3.Software/studio/ebstudio/web/vendor/** -text -diff linguist-vendored

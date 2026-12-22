@@ -26,4 +26,5 @@ target_sources(app PRIVATE
   ${SD}/src/servo.c
   ${HEAD}/src/protocol.c
   ${HEAD}/src/servo_bus.c
+  ${HEAD}/src/watchdog.c
 )

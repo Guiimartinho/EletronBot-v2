@@ -1,6 +1,7 @@
 """CI report for the ElectronBot repository.
 
-    report.py lcd FRAME.ppm OUT.png   the emulated LCD's memory as a round image
+    report.py lcd FRAME.ppm OUT.png   the emulated LCD's memory as a round image, or
+                                      several of them side by side
     report.py index REPORTS_DIR       REPORTS_DIR/index.html from the stage results
 
 The index reads what run-all.sh leaves in REPORTS_DIR: status/STAGE,
@@ -25,16 +26,19 @@ STAGES = ["workspace", "sdk", "python", "webcam", "zephyr", "builds", "renode", 
 ROBOT, PERSON = "#257de0", "#f47230"
 INK_2, GRID, AXIS, AWAY = "#666666", "#e7e7e7", "#c2c2c2", "#f2f2f2"
 
+LCD = 240           # the display's pixels, across and down
+
 
 def lcd_png(ppm, png):
     from PIL import Image, ImageDraw
 
     img = Image.open(ppm).convert("RGB")
     mask = Image.new("L", img.size, 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, img.width - 1, img.height - 1), fill=255)
-    out = Image.new("RGB", img.size, (0, 0, 0))
-    out.paste(img, mask=mask)
-    out.save(png)
+    for x in range(0, img.width, LCD):
+        for y in range(0, img.height, LCD):
+            ImageDraw.Draw(mask).ellipse((x, y, x + LCD - 1, y + LCD - 1), fill=255)
+    img.putalpha(mask)
+    img.save(png)
 
 
 def esc(text):
@@ -390,6 +394,10 @@ def zephyr_section(root):
         parts.append('<figure><img src="zephyr/lcd_frame.png" width="240" height="240" '
                      'alt="Image on the emulated LCD"><figcaption>The emulated LCD at the end '
                      "of the stream test.</figcaption></figure>")
+    if (out / "robot_faces.png").exists():
+        parts.append('<figure><img src="zephyr/robot_faces.png" width="720" height="360" '
+                     'alt="Eighteen expressions"><figcaption>The expressions, as the firmware '
+                     "draws them by itself.</figcaption></figure>")
     return "".join(parts)
 
 
@@ -398,12 +406,19 @@ def builds_section(root):
     if not out.exists():
         return ""
     parts = ["<h2>Firmware builds</h2>"]
+    uses = {".bin": "updates a robot by its USB cable: from the Studio, or with <code>electronbot-cli update</code>",
+            ".hex": "for a robot that has no bootloader yet: put it in once, with a programmer, after erasing the chip",
+            ".elf": "for a debugger"}
     for mem in sorted(out.glob("*.memory.txt")):
         name = mem.name.split(".")[0]
-        files = " ".join(f'<a href="builds/{f.name}">{f.suffix[1:]}</a>'
-                         for f in sorted(out.glob(f"{name}.*")) if f.suffix in (".elf", ".bin", ".hex"))
-        parts.append(f"<h3>{esc(name)}</h3><pre>{esc(mem.read_text().strip())}</pre>"
-                     f"<p>{files} &middot; <a href=\"builds/{name}.log\">log</a></p>")
+        parts.append(f"<h3>{esc(name)}</h3><pre>{esc(mem.read_text().strip())}</pre>")
+        updates = [(use, f) for suffix, use in uses.items() for f in out.glob(f"electronbot-{name}-*{suffix}")]
+        if updates:
+            parts.append("<ul>" + "".join(f'<li><a href="builds/{esc(f.name)}">{esc(f.name)}</a> '
+                                          f"({f.stat().st_size / 1024:.0f} KB): {use}</li>" for use, f in updates) + "</ul>")
+        files = [f'<a href="builds/{f.name}">{f.suffix[1:]}</a>'
+                 for f in sorted(out.glob(f"{name}.*")) if f.suffix in (".elf", ".bin", ".hex")]
+        parts.append("<p>" + " &middot; ".join([*files, f'<a href="builds/{name}.log">log</a>']) + "</p>")
     return "".join(parts)
 
 
@@ -416,8 +431,8 @@ def renode_section(root):
         status = test.find("status")
         result = "pass" if status is not None and status.get("status") == "PASS" else "fail"
         rows.append(f"<tr><td>{esc(test.get('name'))}</td><td>{badge(result)}</td></tr>")
-    return ("<h2>Emulated STM32F405 (Renode)</h2><p>The head firmware's ELF for the real "
-            "board, booted on Renode's STM32F4 model.</p><table><tr><th>test</th><th>result</th></tr>"
+    return ("<h2>Emulated STM32F405 (Renode)</h2><p>The head's bootloader and firmware for the real "
+            "board, on Renode's STM32F4 model.</p><table><tr><th>test</th><th>result</th></tr>"
             + "".join(rows) + '</table><p><a href="renode/log.html">Robot Framework log</a></p>')
 
 

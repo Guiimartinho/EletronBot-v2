@@ -1,0 +1,11 @@
+# Reacting to the computer (Python 3.10 or later, Windows and Linux)
+numpy
+psutil
+soundcard
+# The same version as other programs' winrt packages, so that they go on working.
+winrt-Windows.UI.Notifications.Management~=3.2.1; sys_platform == "win32"
+winrt-Windows.UI.Notifications~=3.2.1; sys_platform == "win32"
+winrt-Windows.ApplicationModel~=3.2.1; sys_platform == "win32"
+# The meetings of a calendar
+icalendar
+recurring-ical-events

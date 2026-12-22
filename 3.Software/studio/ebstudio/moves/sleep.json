@@ -1,0 +1,5 @@
+{"format": 1, "name": "sleep", "title": "Sleep", "loop": true,
+ "keys": [
+  {"t": 0, "joints": {"head": -8, "left_roll": 0, "right_roll": 0, "left_pitch": 0, "right_pitch": 0, "body": 0}, "face": "asleep"},
+  {"t": 1.9, "joints": {"head": -14, "left_roll": 3, "right_roll": 3}},
+  {"t": 3.8, "joints": {"head": -8, "left_roll": 0, "right_roll": 0, "left_pitch": 0, "right_pitch": 0, "body": 0}}]}

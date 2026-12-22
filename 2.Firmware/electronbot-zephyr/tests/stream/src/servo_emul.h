@@ -2,7 +2,7 @@
  * Emulated ServoDrive boards on the emulated I2C bus, answering the
  * original ServoDrive firmware's protocol: a 5-byte command, then a 5-byte
  * answer [opcode, float32]. The motor is ideal: when enabled, it reaches the
- * set-point at once.
+ * set-point at once, unless something holds the joint.
  */
 #ifndef SERVO_EMUL_H_
 #define SERVO_EMUL_H_
@@ -13,7 +13,9 @@
 struct servo_emul_state {
 	uint8_t addr;           /* 7-bit */
 	bool offline;           /* refuse every transfer */
+	bool stuck;             /* the joint does not move */
 	bool enabled;
+	float farthest;         /* the longest way a set-point sent the motor */
 	float angle;            /* mechanical angle, degrees */
 	float setpoint;
 	uint8_t node_id;        /* set with 0x21, 8-bit form */

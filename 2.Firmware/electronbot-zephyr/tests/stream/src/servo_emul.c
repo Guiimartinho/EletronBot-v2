@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
@@ -32,6 +33,7 @@ void servo_emul_reset_counters(void)
 			servos[i]->reads = 0;
 			servos[i]->set_angle_cmds = 0;
 			servos[i]->enable_cmds = 0;
+			servos[i]->farthest = 0.0f;
 		}
 	}
 }
@@ -52,6 +54,9 @@ static void on_command(struct servo_emul_state *s, const uint8_t rx[5])
 		s->set_angle_cmds++;
 		s->setpoint = value;
 		if (s->enabled) {
+			s->farthest = MAX(s->farthest, fabsf(value - s->angle));
+		}
+		if (s->enabled && !s->stuck) {
 			s->angle = value;
 		}
 		answer(s, 0x01, s->angle);
@@ -83,6 +88,10 @@ static void on_command(struct servo_emul_state *s, const uint8_t rx[5])
 		/* The answer is not refreshed: the next read returns stale bytes. */
 		s->enable_cmds++;
 		s->enabled = rx[1] != 0;
+		if (s->enabled) {       /* off it goes, to the last set-point */
+			s->farthest = MAX(s->farthest, fabsf(s->setpoint - s->angle));
+			s->angle = s->stuck ? s->angle : s->setpoint;
+		}
 		break;
 	default:
 		break;

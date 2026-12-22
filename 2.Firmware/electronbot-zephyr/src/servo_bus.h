@@ -31,6 +31,10 @@
 
 int eb_servo_bus_init(void);
 
+/* The bus for who else uses it (sensors.c), between two servo transactions. */
+void eb_servo_bus_lock(void);
+void eb_servo_bus_unlock(void);
+
 /* One write + read pair; `addr` is the 7-bit address (the original's 8-bit
  * id >> 1). Returns 0 or the I2C error of the last attempt. */
 int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],

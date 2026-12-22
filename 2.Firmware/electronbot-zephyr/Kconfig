@@ -25,6 +25,158 @@ config EB_LCD_TIMEOUT_MS
 	help
 	  A 60-row stripe takes about 8 ms at 42 MHz.
 
+config EB_HOLD_MS
+	int "How long to wait for more frames"
+	default 30000
+	help
+	  When the program on the PC stops, or hangs, the robot is on its own
+	  after this time: the joints go to the middle and the motors are turned
+	  off (EB_SAFETY), and it shows its own face (EB_LIFE). The next frame
+	  gives it back to the program. A program can ask for another time
+	  (protocol.h). 0: wait for ever, as the original firmware.
+
+config EB_SAFETY
+	bool "Protect the robot from harmful set-points"
+	default y
+	help
+	  Top speeds for the joints, raised arms kept open beside the head,
+	  blocked joints that give way, and motors that go to rest when the host
+	  stops sending frames (motion.h, robot.h). Without it the set-points go
+	  straight to the servos, as in the original firmware.
+
+if EB_SAFETY
+
+config EB_MOTION_PERIOD_MS
+	int "Longest time between two steps of a movement"
+	default 40
+	help
+	  The joints move on with every frame of the host. When frames come more
+	  slowly than this, or none do, they move on by themselves.
+
+config EB_BLOCKED_MS
+	int "How long a joint pushes against something before it gives way"
+	default 1200
+	help
+	  0: it pushes for ever, as in the original firmware.
+
+endif # EB_SAFETY
+
+config EB_SENSES
+	bool "Notice hands, and being lifted or shaken"
+	default y
+	depends on SENSOR
+	help
+	  Read the gesture and motion sensors on the chest's board (sensors.h), which the
+	  original firmware does not use, and tell the host what they notice.
+
+if EB_SENSES
+
+config EB_SENSES_PERIOD_MS
+	int "Time between two readings of the motion sensor"
+	default 20
+
+config EB_SENSES_PRIORITY
+	int "Priority of the thread that reads the sensors"
+	default 6
+	help
+	  After the stream (the main thread, 0), which must not wait for it.
+
+endif # EB_SENSES
+
+config EB_LIFE
+	bool "A face of its own while no program sends one"
+	default y
+	help
+	  With no program on the PC, or no PC at all, the robot opens its eyes,
+	  blinks, looks around, answers to what it notices and falls asleep when
+	  nothing happens (life.h). Without it the display keeps the last
+	  picture, as in the original firmware.
+
+if EB_LIFE
+
+config EB_LIFE_DROWSY_S
+	int "Seconds with nothing to notice before it falls asleep"
+	default 300
+	help
+	  With neither of the two sensors, which would wake it up, it does not
+	  fall asleep.
+
+config EB_LIFE_DARK_S
+	int "Seconds asleep before the display goes off"
+	default 1800
+	help
+	  A hand, or somebody who moves the robot, wakes it up. 0: never.
+
+config EB_CARD
+	bool "Clips from the microSD card"
+	default y
+	depends on FAT_FILESYSTEM_ELM
+	help
+	  Pictures and animations in the card's folder "faces" become part of
+	  what the robot does by itself (card.h). The original firmware does not
+	  use the card.
+
+if EB_CARD
+
+config EB_CARD_BLOCK
+	int "Bytes to read from the card at a time"
+	default 4096
+	help
+	  A multiple of 512. There are two of these in RAM.
+
+config EB_CARD_RETRY_S
+	int "Seconds between two looks for a card"
+	default 20
+
+config EB_CARD_STACK_SIZE
+	int "Stack of the thread that reads the card"
+	default 2048
+
+endif # EB_CARD
+
+endif # EB_LIFE
+
+config EB_UPDATE
+	bool "Take a new firmware over USB"
+	default y if BOOTLOADER_MCUBOOT
+	depends on BOOTLOADER_MCUBOOT || ARCH_POSIX
+	select FLASH
+	select FLASH_MAP
+	select STREAM_FLASH
+	select IMG_MANAGER
+	select REBOOT
+	help
+	  A program on the PC sends it (update.h), and the bootloader puts it in the
+	  place of this one: that needs a build with it (west build --sysbuild).
+
+if EB_UPDATE
+
+config EB_TRIAL_S
+	int "Seconds for a new firmware to show that it works"
+	default 120
+	help
+	  Until a program on the PC has read an answer from it. After that time the
+	  robot goes back to the firmware it had before.
+
+endif # EB_UPDATE
+
+if BOOTLOADER_MCUBOOT
+
+# Which board a firmware is for: the robot takes no other.
+config MCUBOOT_IMGTOOL_UUID_CID
+	default y
+
+config MCUBOOT_IMGTOOL_UUID_CID_NAME
+	default "f1767b69-c805-4750-9f66-d3927ed21c90"
+
+endif # BOOTLOADER_MCUBOOT
+
+config EB_WATCHDOG_MS
+	int "Longest time for the firmware to be stuck before the chip restarts"
+	default 4000
+	help
+	  0: no watchdog.
+
 config EB_SERVO_WRITE_ATTEMPTS
 	int "Attempts for the write half of a servo transaction"
 	default 3

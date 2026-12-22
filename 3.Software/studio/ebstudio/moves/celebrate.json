@@ -1,0 +1,14 @@
+{"format": 1, "name": "celebrate", "title": "Celebrate", "loop": false,
+ "keys": [
+  {"t": 0, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "excited"},
+  {"t": 0.25, "joints": {"left_roll": 17, "right_roll": 17}},
+  {"t": 0.8, "joints": {"head": 12, "left_pitch": 172, "right_pitch": 172, "left_roll": 22, "right_roll": 22}},
+  {"t": 1.02, "joints": {"left_pitch": 152, "right_pitch": 152, "left_roll": 29, "right_roll": 29}},
+  {"t": 1.24, "joints": {"left_pitch": 174, "right_pitch": 174, "left_roll": 18, "right_roll": 18}},
+  {"t": 1.46, "joints": {"body": 14, "left_pitch": 152, "right_pitch": 152, "left_roll": 29, "right_roll": 29}},
+  {"t": 1.68, "joints": {"left_pitch": 174, "right_pitch": 174, "left_roll": 18, "right_roll": 18}},
+  {"t": 1.9, "joints": {"body": -14, "left_pitch": 152, "right_pitch": 152, "left_roll": 29, "right_roll": 29}},
+  {"t": 2.12, "joints": {"left_pitch": 174, "right_pitch": 174, "left_roll": 18, "right_roll": 18}},
+  {"t": 2.34, "joints": {"body": 0, "head": 12, "left_pitch": 152, "right_pitch": 152, "left_roll": 29, "right_roll": 29}},
+  {"t": 2.8, "joints": {"left_roll": 17, "right_roll": 17}},
+  {"t": 3.3, "joints": {"head": 0, "left_roll": 0, "left_pitch": 0, "right_roll": 0, "right_pitch": 0, "body": 0}, "face": "happy"}]}

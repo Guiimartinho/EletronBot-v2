@@ -15,8 +15,8 @@
  *  - the original SDK still works: it claims interface 0 and uses 0x01 and
  *    0x81, with the libusb-win32 driver it needs.
  *
- * VID, PID, strings and power are the original's. bcdDevice is 0x0300 (the
- * original's was 0x0200), to tell this firmware apart.
+ * VID, PID, strings and power are the original's. bcdDevice (the original's
+ * was 0x0200) tells this firmware apart, and that it knows messages.
  */
 #include <string.h>
 
@@ -194,9 +194,12 @@ USBD_DESC_BOS_VREQ_DEFINE(eb_bos_msos2, sizeof(eb_bos_msos2_cap), &eb_bos_msos2_
 			  EB_MSOS2_VENDOR_CODE, eb_msos2_to_host, NULL);
 
 /* Two receive buffers (the original's rxData[2][...]); a transfer lands
- * directly in one of them while the LCD is fed from the other. */
-UDC_STATIC_BUF_DEFINE(eb_rx_buf0, EB_RX_XFER_BYTES);
-UDC_STATIC_BUF_DEFINE(eb_rx_buf1, EB_RX_XFER_BYTES);
+ * directly in one of them while the LCD is fed from the other. A message's
+ * data goes from there to the microSD card, whose controller reads 16 bytes
+ * at a time. */
+__aligned(16) UDC_STATIC_BUF_DEFINE(eb_rx_buf0, EB_RX_XFER_BYTES);
+__aligned(16) UDC_STATIC_BUF_DEFINE(eb_rx_buf1, EB_RX_XFER_BYTES);
+BUILD_ASSERT(EB_MESSAGE_HEAD % 16 == 0 && EB_MESSAGE_HEAD + EB_MESSAGE_DATA < EB_RX_BUF_BYTES);
 static uint8_t *const eb_rx_bufs[EB_LINK_BUFFERS] = { eb_rx_buf0, eb_rx_buf1 };
 
 /* Buffer headers for the receive buffers (their data is external). */
@@ -278,7 +281,7 @@ static int eb_class_request(struct usbd_class_data *const c_data,
 	struct udc_buf_info *bi = udc_get_buf_info(buf);
 
 	if (USB_EP_DIR_IS_IN(bi->ep)) {
-		post(EB_LINK_STATUS_SENT, 0, 0, err);
+		post(EB_LINK_SENT, 0, 0, err);
 		return usbd_ep_buf_free(ctx, buf);
 	}
 
@@ -394,7 +397,7 @@ int eb_link_init(void)
 		ret = add_speed(USBD_SPEED_FS, &eb_fs_config);
 	}
 	if (ret == 0) {
-		ret = usbd_device_set_bcd_device(&eb_usbd, 0x0300);
+		ret = usbd_device_set_bcd_device(&eb_usbd, EB_USB_BCD_DEVICE);
 	}
 	if (ret == 0) {
 		ret = usbd_init(&eb_usbd);
@@ -408,12 +411,26 @@ int eb_link_init(void)
 	return ret;
 }
 
+void eb_link_leave(void)
+{
+	int ret = usbd_disable(&eb_usbd);
+
+	if (ret != 0) {
+		LOG_ERR("cannot leave the bus (%d)", ret);
+	}
+}
+
 int eb_link_wait_event(struct eb_link_event *ev, k_timeout_t timeout)
 {
 	return k_msgq_get(&eb_link_events, ev, timeout);
 }
 
-int eb_link_send_status(const uint8_t *data, size_t len)
+void eb_link_answered(void)
+{
+	post(EB_LINK_ANSWER, 0, 0, 0);
+}
+
+int eb_link_send(const uint8_t *data, size_t len)
 {
 	struct net_buf *buf;
 	int ret;

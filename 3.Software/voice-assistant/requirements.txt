@@ -1,0 +1,7 @@
+# Voice assistant (Python 3.10 or later, Windows and Linux; on Linux also: apt install libportaudio2)
+faster-whisper>=1.1
+piper-tts>=1.9
+sounddevice
+numpy
+# Only for --brain claude:
+# anthropic
