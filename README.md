@@ -46,6 +46,7 @@ These people contributed to the original, and their work is in it too:
 | **PC library (SDK)** | C++ DLLs that need OpenCV and the libusb-win32 driver | One small C library on libusb-1.0, with a Python binding and a command-line tool. It keeps the original's `AHK_*` calls, and can emulate the robot |
 | **Webcam** | A demo that puts your face on the robot's display and waves | An app that turns the robot to follow you, shows live eyes, and gives a virtual camera for video calls |
 | **Head firmware** | STM32 HAL and FreeRTOS | Zephyr, with the same USB protocol. A servo that stops answering no longer stops the display and the USB |
+| **Protecting the robot** | The joints jump to wherever the PC says, and hold it for ever | The [firmware](2.Firmware/electronbot-zephyr/README.md#protecting-the-robot) limits their speed, opens a raised arm so that it clears the head, stops pushing when something blocks a joint, and rests when the program on the PC is gone |
 | **Servo firmware** | For the STM32F042, in HAL and LL versions | The original stays; a Zephyr version is a reference for a larger chip |
 | **Boards** | Altium Designer, and Gerber files | Also in KiCad 10, which is free: the same connections and routing, [3D images](1.Hardware/kicad/README.md#in-3d), STEP and GLB |
 | **Mechanics** | The CAD model (STEP and Fusion 360) | Also 17 parts ready to print, with the list of what to buy, and the animation above |

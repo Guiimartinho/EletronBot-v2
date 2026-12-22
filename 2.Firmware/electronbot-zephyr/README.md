@@ -26,6 +26,15 @@ The host SDKs (the original `ElectronBotSDK-LowLevel` with `USBInterface.dll`, a
   `4 x (43008 + 192) = 172800`.
 - The 32-byte extra block is `enable` followed by 6 little-endian float joint set points.
 
+The original leaves the last 7 of those 32 bytes at zero, in both directions. This firmware uses them when byte 25 is `0xEB`, so nothing changes for programs that do not know about it:
+
+| Byte | From the host | From the robot |
+|---|---|---|
+| 25 | `0xEB`: the next byte counts | `0xEB`: so do these |
+| 26 | How long to hold the pose with no frames coming, in tenths of a second; 0: for ever | Bits 0 to 5: the joint is blocked and gave way. Bit 6: at rest, because the host went quiet |
+| 27 | 0 | Bits 0 to 5: the joint's servo does not answer |
+| 28 to 31 | 0 | 0 |
+
 ## USB
 
 The original DLL claims interface 0, then writes to 0x01 and reads from 0x81. It never sets a configuration and never resets the device. The host SDK looks for the interface with those two endpoints.
@@ -46,6 +55,18 @@ The Microsoft OS 2.0 descriptors ask Windows (8.1 and later) for WinUSB and give
 
 [`tests/legacy_reference.py`](tests/legacy_reference.py) extracts the original descriptors from the legacy sources. The tests compare what this firmware keeps from them byte for byte, and read the rest (the BOS descriptor and the Microsoft OS 2.0 descriptor set) on a virtual USB bus as Windows reads them.
 
+## Protecting the robot
+
+The original passes the host's set-points straight to the servos. This firmware checks them on the way (`CONFIG_EB_SAFETY`, on by default), whatever program sent them:
+
+- **Nothing jumps.** Each joint has a top speed (`src/joints.c`): head 150°/s, arms 170 (opening) and 500 (raising), body 300. The motors start from where the joints are. The movement goes on by itself between frames, so one frame is still enough to send the robot somewhere.
+- **A raised arm stays open.** In the CAD model a closed arm reaches the head above about 135° of pitch ([clearance table](../../4.CAD-Model/STATUS.md#animation-verified)). From 125° up, the arm opens before it goes on, up to 15° of roll; it closes only after it is down.
+- **A blocked joint gives way.** When a servo has been far from where it was told to be for 1.2 s, it stops pushing and stays where it is, until the host sends the joint somewhere else.
+- **It rests when the program is gone.** With no frames for 30 s, or for the time the host asks for, the joints go to the middle and the motors go off. The next frame turns them on again. When the USB connection itself is lost, that happens at once.
+- **It does not stay stuck.** The chip's watchdog restarts a firmware that stops going round its loop for 4 s, and the motors are turned off at the start.
+
+The times are in `Kconfig`. The speeds and the time for a blocked joint are choices to be tuned on the robot. With `CONFIG_EB_SAFETY=n` the joints behave as in the original; the CI tests both.
+
 ## Source map
 
 | File | Role |
@@ -56,7 +77,9 @@ The Microsoft OS 2.0 descriptors ask Windows (8.1 and later) for WinUSB and give
 | `src/display.h/.c` | GC9A01 on SPI1: the original init sequence, stripes written with DMA |
 | `src/servo_bus.h/.c` | I2C master to the six ServoDrive boards (original 5-byte messages) |
 | `src/joints.h/.c` | The joint table (addresses, servo and model ranges) and the angle mapping |
-| `src/robot.h/.c` | Joint set points, enable, telemetry |
+| `src/robot.h/.c` | Joint set points, motors, telemetry, going to rest |
+| `src/motion.h/.c` | [What protects the robot](#protecting-the-robot): speeds, raised arms, blocked joints |
+| `src/watchdog.h/.c` | The chip's independent watchdog |
 | `src/shell.c` | Debug shell on USART1 (`eb ...`) |
 | `src/main.c` | Boot order of the original |
 | `boards/electronbot/electronbot_f405/` | The board (Zephyr hardware model v2) |
@@ -77,15 +100,16 @@ Clocks: an 8 MHz HSE, with the PLL set to 168 MHz SYSCLK and 48 MHz on the Q out
 
 ## Differences from the original
 
-The wire behaviour is the same, and so is what the programs see on USB ([USB](#usb) has what changes for the systems). These changes only matter when something goes wrong:
+The wire behaviour is the same, and so is what the programs see on USB ([USB](#usb) has what changes for the systems). The joints move under [the protections above](#protecting-the-robot). The other changes only matter when something goes wrong:
 
 1. **A missing joint does not freeze the head.** The original retries each I2C transfer forever, so one unplugged ServoDrive stops the LCD and USB as well. Here the retries are bounded (`CONFIG_EB_SERVO_*_ATTEMPTS`), and a joint that does not answer is marked offline and counted.
 2. **The telemetry is right when a set point is out of range.** The original keeps the servo angle and the model angle in the same field. When a set point falls outside a joint's range, no command is sent, and the previous model angle gets converted a second time. Here the two are kept apart.
 3. **The stream resynchronises.** If the host stops in the middle of a frame (a killed process, an unplugged cable), the firmware goes back to chunk 0 after `CONFIG_EB_RESYNC_TIMEOUT_MS` without traffic. The original keeps counting from where it was. A malformed transfer is dropped and counted, and is not shown on the LCD.
 4. **A debug shell** on USART1:
-   - `eb status` shows the stream counters;
+   - `eb status` shows the stream counters, and each joint: where it is, where it was sent, blocked or not answering;
    - `eb servo get|set|enable|config <joint> ...` drives one joint, including setting a new I2C ID and gains;
-   - `eb lcd fill <rrggbb>` fills the LCD.
+   - `eb lcd fill <rrggbb>` fills the LCD;
+   - `eb watchdog` stops feeding the watchdog, to see it restart the chip.
 
 The DMA overlap matches the original: while one buffer goes to the LCD, the next chunk arrives in the other.
 
@@ -110,9 +134,10 @@ The CI does the same in a container: see [`6.Tests/ci`](../../6.Tests/ci).
 |---|---|---|
 | Reference | The original's descriptors, LCD init table and protocol layout, as read from its sources | `python -m pytest 2.Firmware/electronbot-zephyr/tests` |
 | Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 15 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
-| Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus and answers on the shell. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot` |
+| Emulated servos | [`tests/safety`](tests/safety), on `native_sim`. The joint code against six emulated ServoDrives that can be anywhere, get stuck or be missing. 16 cases: random set-points, nothing jumps, arms, one frame only, the program gone and back, blocked joints, the motors off, a restart. | The same command |
+| Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus and answers on the shell; and the watchdog restarts it when it is stuck. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot` |
 
-The CI runs all three, with coverage of the firmware sources.
+The CI runs all of them, with coverage of the firmware sources.
 
 ## Hardware acceptance
 

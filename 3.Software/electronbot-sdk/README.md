@@ -105,6 +105,8 @@ with Robot() as bot:
     bot.set_joints([0, 0, 0, 0, 0, 30])
     bot.sync()
     print(bot.joints())
+    bot.set_hold(2)                       # if this program dies, go to rest in 2 s
+    print(bot.health())                   # {"blocked": [], "missing": [], "parked": False}
 ```
 
 - One `eb_sync()` sends one frame: the image, the six set-points and the
@@ -116,6 +118,10 @@ with Robot() as bot:
   every frame.
 - `eb_get_joints()` gives the measured angles as of the last frame. The robot
   moves after a whole frame, so a move shows in the frame after.
+- `eb_set_hold()` says how long the robot holds its pose if your program ends or hangs; then
+  it goes to rest until the next frame. `eb_get_health()` says which joints are blocked and
+  which servos do not answer. Both need [this project's firmware](../../2.Firmware/electronbot-zephyr/README.md#protecting-the-robot);
+  with the original one, the first does nothing and the second returns `EB_ERR_NOT_SUPPORTED`.
 - The joints, in degrees, with the ranges the firmware moves them in. Left and
   right are the robot's own.
 
@@ -133,8 +139,8 @@ with Robot() as bot:
   original AutoHotkey demos swap j3 and j5 (j3 "right arm lift").
 
   Above 130 degrees of pitch, keep an arm opened by 15 degrees of roll or more: in
-  the CAD model a closed one reaches into the head (by 2 mm at 180). Neither the
-  firmware nor the SDK checks it.
+  the CAD model a closed one reaches into the head (by 2 mm at 180). This project's
+  firmware sees to it; the original one does not, and neither does the SDK.
 
 ### Which robot
 

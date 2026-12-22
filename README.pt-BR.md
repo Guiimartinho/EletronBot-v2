@@ -46,6 +46,7 @@ Estas pessoas contribuíram com o original, e o trabalho delas também está nel
 | **Biblioteca para PC (SDK)** | DLLs em C++ que precisam do OpenCV e do driver libusb-win32 | Uma biblioteca pequena em C, sobre a libusb-1.0, com versão para Python e ferramenta de linha de comando. Mantém as chamadas `AHK_*` do original e sabe emular o robô |
 | **Webcam** | Uma demonstração que põe o seu rosto no visor do robô e acena | Um programa que vira o robô para seguir você, mostra olhos animados e cria uma câmera virtual para videochamadas |
 | **Firmware da cabeça** | STM32 HAL e FreeRTOS | Zephyr, com o mesmo protocolo USB. Um servo que para de responder não trava mais o visor nem o USB |
+| **Proteção do robô** | As juntas pulam para onde o PC mandar e ficam lá para sempre | O [firmware](2.Firmware/electronbot-zephyr/README.md#protecting-the-robot) limita a velocidade, abre o braço levantado para não bater na cabeça, para de forçar quando algo impede uma junta e descansa quando o programa do PC some |
 | **Firmware dos servos** | Para o STM32F042, em versões HAL e LL | O original continua valendo; há uma versão em Zephyr como referência para um chip maior |
 | **Placas** | Altium Designer e arquivos Gerber | Também em KiCad 10, que é gratuito: as mesmas ligações e trilhas, [imagens em 3D](1.Hardware/kicad/README.md#in-3d), STEP e GLB |
 | **Mecânica** | O modelo CAD (STEP e Fusion 360) | Também 17 peças prontas para imprimir, com a lista do que comprar, e a animação acima |
