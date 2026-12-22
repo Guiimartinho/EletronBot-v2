@@ -18,7 +18,14 @@
  * the IN request) carries servo data:
  *   byte[0]      = enable flag (1 = drive servos)
  *   byte[1..24]  = 6 IEEE-754 little-endian float joint set-points / measured
- *   byte[25..31] = reserved
+ *   byte[25..31] = zeros in the original. This firmware uses them when byte 25 is
+ *                  EB_EXTRA_MARK, so programs made for the original still work:
+ *
+ *     host -> device   byte[26]     = how long to hold the pose with no frames coming,
+ *                                     in tenths of a second; 0: for ever
+ *     device -> host   byte[26]     = bits 0..5: the joint is blocked and gave way;
+ *                                     bit 6: at rest, because the host went quiet
+ *                      byte[27]     = bits 0..5: the joint's servo does not answer
  */
 #ifndef ELECTRONBOT_PROTOCOL_H_
 #define ELECTRONBOT_PROTOCOL_H_
@@ -59,6 +66,14 @@
 #define EB_JOINT_COUNT        6
 #define EB_EXTRA_ENABLE_OFF   0
 #define EB_EXTRA_JOINTS_OFF   1   /* 6 * float32, little-endian */
+
+/* What this firmware adds in the bytes the original leaves at 0. */
+#define EB_EXTRA_MARK         0xEB
+#define EB_EXTRA_MARK_OFF     25
+#define EB_EXTRA_HOLD_OFF     26  /* host -> device */
+#define EB_STATUS_FLAGS_OFF   26  /* device -> host */
+#define EB_STATUS_PARKED      0x40
+#define EB_STATUS_MISSING_OFF 27
 
 /* Decoded extra-data block. */
 struct eb_extra_data {

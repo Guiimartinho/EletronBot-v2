@@ -16,5 +16,7 @@ target_sources(app PRIVATE
   src/servo_bus.c
   src/stream.c
   src/usb_link.c
+  src/watchdog.c
 )
+target_sources_ifdef(CONFIG_EB_SAFETY app PRIVATE src/motion.c)
 target_sources_ifdef(CONFIG_EB_SHELL app PRIVATE src/shell.c)

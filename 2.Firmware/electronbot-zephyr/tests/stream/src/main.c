@@ -95,6 +95,16 @@ static void make_extra(uint8_t extra[EB_EXTRA_BYTES], bool enable, const float m
 	eb_extra_encode(&d, extra);
 }
 
+/* Frames until the joints are where `extra` sends them: with CONFIG_EB_SAFETY they take
+ * their time. The virtual bus takes none, so the host waits between frames as a real one. */
+static void settle(const uint8_t extra[EB_EXTRA_BYTES])
+{
+	for (int i = 0; IS_ENABLED(CONFIG_EB_SAFETY) && i < 40; i++) {
+		zassert_ok(host_sync(frame, extra, status));
+		k_msleep(33);
+	}
+}
+
 static void *suite_setup(void)
 {
 	/* Each emulated servo starts at its neutral position (model angle 0). */
@@ -321,10 +331,13 @@ ZTEST(head, test_08_frames_reach_the_lcd_and_joints_follow)
 	static const float model[6] = { 10.0f, 15.0f, 90.0f, 20.0f, 45.0f, -30.0f };
 	struct gc9a01_emul_state *lcd = gc9a01_emul();
 	uint8_t extra[EB_EXTRA_BYTES];
-	uint32_t ramwr = lcd->ramwr, ramwrc = lcd->ramwrc;
+	uint32_t ramwr, ramwrc;
 	struct eb_stream_stats st;
 
 	make_extra(extra, true, model);
+	settle(extra);
+	ramwr = lcd->ramwr;
+	ramwrc = lcd->ramwrc;
 	for (int f = 0; f < 3; f++) {
 		draw_face(frame, -12 + 12 * f, 0, 10 * f);
 		zassert_ok(host_sync(frame, extra, status));
@@ -370,7 +383,12 @@ ZTEST(head, test_09_set_point_out_of_range_is_skipped)
 	zassert_ok(host_sync(frame, extra, status));
 	zassert_ok(host_send_chunk(frame, 0, extra, status[0]));
 
-	zassert_equal(head->set_angle_cmds, 0, "no command for an out-of-range set-point");
+	if (IS_ENABLED(CONFIG_EB_SAFETY)) {
+		zassert_within(eb_joint_servo_to_model(&eb_joints[0], head->setpoint), before, 0.01f,
+			       "the servo stays with its last good set-point");
+	} else {
+		zassert_equal(head->set_angle_cmds, 0, "no command for an out-of-range set-point");
+	}
 	zassert_within(eb_get_le_float(&status[0][1]), before, 0.01f,
 		       "telemetry keeps the last angle");
 	zassert_equal(servo_emul(eb_joints[1].i2c_addr)->set_angle_cmds, 1);
@@ -474,6 +492,10 @@ ZTEST(head, test_14_the_host_sdk_drives_the_robot)
 
 	eb_stream_get_stats(&before);
 	draw_face(frame, 0, 12, 60);
+	for (int i = 0; IS_ENABLED(CONFIG_EB_SAFETY) && i < 40; i++) {
+		zassert_equal(sdk_send_frame(frame, model, true, measured), 0);
+		k_msleep(33);
+	}
 	zassert_equal(sdk_send_frame(frame, model, true, measured), 0);
 	zassert_equal(sdk_send_frame(frame, model, true, measured), 0);
 	k_msleep(50);

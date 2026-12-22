@@ -1,0 +1,18 @@
+/* An emulated I2C bus with the six servos, at the firmware's addresses. */
+/ {
+	eb_servo_i2c: i2c@eb100 {
+		compatible = "zephyr,i2c-emul-controller";
+		reg = <0xeb100 0x100>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+
+		servo@1 { compatible = "electronbot,servodrive-emul"; reg = <1>; };
+		servo@2 { compatible = "electronbot,servodrive-emul"; reg = <2>; };
+		servo@3 { compatible = "electronbot,servodrive-emul"; reg = <3>; };
+		servo@4 { compatible = "electronbot,servodrive-emul"; reg = <4>; };
+		servo@5 { compatible = "electronbot,servodrive-emul"; reg = <5>; };
+		servo@6 { compatible = "electronbot,servodrive-emul"; reg = <6>; };
+	};
+};

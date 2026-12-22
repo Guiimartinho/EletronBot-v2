@@ -40,7 +40,9 @@ target_sources(app PRIVATE
   ${FW}/src/servo_bus.c
   ${FW}/src/stream.c
   ${FW}/src/usb_link.c
+  ${FW}/src/watchdog.c
 )
+target_sources_ifdef(CONFIG_EB_SAFETY app PRIVATE ${FW}/src/motion.c)
 
 # The host SDK's protocol code as the PC (sdk_link.c), so the SDK and the
 # firmware are checked against each other. Its headers stay out of the other

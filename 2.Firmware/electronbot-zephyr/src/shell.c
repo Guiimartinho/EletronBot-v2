@@ -1,13 +1,15 @@
 /*
  * Bring-up shell on the debug UART (USART1, 115200).
  *
- *   eb status                          stream counters and joint angles
+ *   eb status                          stream counters and the joints
  *   eb servo get <joint>               angle the servo reports
  *   eb servo set <joint> <degrees>     servo set-point, in the servo's units
  *   eb servo enable <joint> <0|1>      motor on/off
  *   eb servo config <joint> <item> <value>
  *        item: id (new joint number 1-6), kp, ki, kv, kd, torque, init
  *   eb lcd fill <rrggbb>               fill the LCD (with no host streaming)
+ *   eb watchdog                        stop feeding the watchdog: the chip
+ *                                      restarts after CONFIG_EB_WATCHDOG_MS
  *
  * Joints are numbered 1-6 as in the host SDK: 1 head, 2 left arm roll,
  * 3 left arm pitch, 4 right arm roll, 5 right arm pitch, 6 body. A new
@@ -25,6 +27,7 @@
 #include "protocol.h"
 #include "servo_bus.h"
 #include "stream.h"
+#include "watchdog.h"
 
 static int parse_joint(const struct shell *sh, const char *arg)
 {
@@ -39,13 +42,45 @@ static int parse_joint(const struct shell *sh, const char *arg)
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
+	const struct eb_robot *r = eb_stream_robot();
 	struct eb_stream_stats st;
+	uint8_t status[EB_STATUS_BYTES];
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	eb_stream_get_stats(&st);
 	shell_print(sh, "chunks %u frames %u resyncs %u dropped %u lcd timeouts %u",
 		    st.chunks, st.frames, st.resyncs, st.bad_chunks, st.lcd_timeouts);
+	if (r == NULL) {
+		return 0;
+	}
+	eb_robot_status(r, status);
+	shell_print(sh, "motors %s%s, servo bus errors %u", r->enabled ? "on" : "off",
+		    (status[EB_STATUS_FLAGS_OFF] & EB_STATUS_PARKED) != 0 ? " (no host)" : "",
+		    r->bus_errors);
+	for (int j = 0; j < EB_JOINT_COUNT; j++) {
+		const char *how = "";
+
+		if ((status[EB_STATUS_MISSING_OFF] & BIT(j)) != 0) {
+			how = ", no answer from its servo";
+		} else if ((status[EB_STATUS_FLAGS_OFF] & BIT(j)) != 0) {
+			how = ", blocked";
+		}
+		shell_print(sh, "joint %d (%s): %.1f, set to %.1f%s", j + 1, eb_joints[j].name,
+			    (double)r->angle[j], (double)r->setpoint[j], how);
+	}
+	return 0;
+}
+
+static int cmd_watchdog(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	if (!eb_watchdog_starve()) {
+		shell_error(sh, "no watchdog is running");
+		return -ENODEV;
+	}
+	shell_print(sh, "the chip restarts in %d ms or less", CONFIG_EB_WATCHDOG_MS);
 	return 0;
 }
 
@@ -198,9 +233,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_lcd_cmds,
 	SHELL_SUBCMD_SET_END);
 
 SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
-	SHELL_CMD(status, NULL, "Stream counters", cmd_status),
+	SHELL_CMD(status, NULL, "Stream counters and joints", cmd_status),
 	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
+	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",
+		  cmd_watchdog),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(eb, &eb_cmds, "ElectronBot", NULL);

@@ -12,7 +12,8 @@
  * Added over the original: if the host goes quiet in the middle of a frame
  * (its program stopped), the device starts again at chunk 0 and offers a
  * fresh status, so the next program to connect starts in step instead of
- * finding the device stuck mid-frame.
+ * finding the device stuck mid-frame. Between events the joints move on by
+ * themselves (eb_robot_tick).
  */
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -21,6 +22,7 @@
 #include "protocol.h"
 #include "stream.h"
 #include "usb_link.h"
+#include "watchdog.h"
 
 LOG_MODULE_REGISTER(eb_stream, CONFIG_EB_LOG_LEVEL);
 
@@ -45,6 +47,11 @@ static struct eb_stream_stats stats;
 void eb_stream_get_stats(struct eb_stream_stats *out)
 {
 	*out = stats;
+}
+
+const struct eb_robot *eb_stream_robot(void)
+{
+	return s.robot;
 }
 
 static void arm_free_buffer(void)
@@ -153,6 +160,7 @@ static void on_event(const struct eb_link_event *ev)
 		s.configured = false;
 		s.status_pending = false;
 		s.chunk = 0;
+		eb_robot_host_gone(s.robot);
 		break;
 	case EB_LINK_STATUS_SENT:
 		s.status_pending = false;
@@ -182,14 +190,21 @@ static void on_quiet(void)
 void eb_stream_run(struct eb_robot *robot)
 {
 	struct eb_link_event ev;
+	int64_t last = k_uptime_get();      /* the last event, or on_quiet() */
 
 	s.robot = robot;
 
 	for (;;) {
-		if (eb_link_wait_event(&ev, K_MSEC(CONFIG_EB_RESYNC_TIMEOUT_MS)) == 0) {
+		int64_t quiet = last + CONFIG_EB_RESYNC_TIMEOUT_MS - k_uptime_get();
+		uint32_t wait = MIN(eb_robot_tick(robot), (uint32_t)MAX(quiet, 0));
+
+		eb_watchdog_feed();
+		if (eb_link_wait_event(&ev, K_MSEC(wait)) == 0) {
 			on_event(&ev);
-		} else {
+			last = k_uptime_get();
+		} else if (k_uptime_get() - last >= CONFIG_EB_RESYNC_TIMEOUT_MS) {
 			on_quiet();
+			last = k_uptime_get();
 		}
 	}
 }

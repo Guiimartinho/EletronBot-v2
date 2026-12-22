@@ -6,6 +6,10 @@ using "platforms/cpus/stm32f4.repl"
 ccm: Memory.MappedMemory @ sysbus 0x10000000
     size: 0x10000
 
+// BOOT0 is wired to ground, so the flash also answers at address 0, where the
+// chip looks for its first instructions after a reset.
+flash: @ { sysbus 0x08000000; sysbus 0x0 }
+
 // LCD lines: reset PB6 (active low), chip select PB7 (active low),
 // backlight PA11.
 lcd_reset: Miscellaneous.LED @ gpioPortB 6

@@ -25,6 +25,47 @@ config EB_LCD_TIMEOUT_MS
 	help
 	  A 60-row stripe takes about 8 ms at 42 MHz.
 
+config EB_SAFETY
+	bool "Protect the robot from harmful set-points"
+	default y
+	help
+	  Top speeds for the joints, raised arms kept open beside the head,
+	  blocked joints that give way, and motors that go to rest when the host
+	  stops sending frames (motion.h, robot.h). Without it the set-points go
+	  straight to the servos, as in the original firmware.
+
+if EB_SAFETY
+
+config EB_HOLD_MS
+	int "How long to hold the pose with no frames coming"
+	default 30000
+	help
+	  When the program on the PC stops, or hangs, the joints go to the middle
+	  after this time and the motors are turned off; the next frame turns
+	  them on again. A program can ask for another time (protocol.h). 0: hold
+	  it for ever, as the original firmware.
+
+config EB_MOTION_PERIOD_MS
+	int "Longest time between two steps of a movement"
+	default 40
+	help
+	  The joints move on with every frame of the host. When frames come more
+	  slowly than this, or none do, they move on by themselves.
+
+config EB_BLOCKED_MS
+	int "How long a joint pushes against something before it gives way"
+	default 1200
+	help
+	  0: it pushes for ever, as in the original firmware.
+
+endif # EB_SAFETY
+
+config EB_WATCHDOG_MS
+	int "Longest time for the firmware to be stuck before the chip restarts"
+	default 4000
+	help
+	  0: no watchdog.
+
 config EB_SERVO_WRITE_ATTEMPTS
 	int "Attempts for the write half of a servo transaction"
 	default 3

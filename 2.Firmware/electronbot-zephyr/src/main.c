@@ -14,6 +14,7 @@
 #include "servo_bus.h"
 #include "stream.h"
 #include "usb_link.h"
+#include "watchdog.h"
 
 LOG_MODULE_REGISTER(eb_main, CONFIG_EB_LOG_LEVEL);
 
@@ -33,6 +34,7 @@ int main(void)
 	(void)eb_servo_bus_init();
 	eb_robot_init(&robot);
 
+	eb_watchdog_start();
 	eb_stream_run(&robot);
 	return 0;
 }
