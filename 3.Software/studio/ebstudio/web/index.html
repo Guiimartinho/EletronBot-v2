@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>ElectronBot Studio</title>
+<link rel="icon" href="/web/icon.svg">
+<link rel="stylesheet" href="/web/css/studio.css">
+<link rel="modulepreload" href="/web/vendor/three.min.js">
+</head>
+<body>
+
+<header class="bar">
+  <h1><canvas id="mini" width="64" height="64" aria-hidden="true"></canvas>ElectronBot <span>Studio</span></h1>
+  <button type="button" id="link" class="chip" popovertarget="link-menu"><i></i><span id="link-text"></span></button>
+  <div id="link-menu" class="menu" popover>
+    <p id="link-detail"></p>
+    <button type="button" data-where="usb" data-i18n="use_usb"></button>
+    <button type="button" data-where="loopback" data-i18n="use_emulated"></button>
+  </div>
+  <label class="switch"><span data-i18n="motors"></span><input type="checkbox" role="switch" id="motors"><i></i></label>
+  <select id="language" data-i18n-label="language">
+    <option value="en">English</option>
+    <option value="pt">Português</option>
+  </select>
+</header>
+
+<main>
+  <section class="panel left">
+    <h2 data-i18n="expressions"></h2>
+    <div id="faces" class="faces"></div>
+    <div class="row">
+      <div id="colors" class="colors" role="group" data-i18n-label="eyes"></div>
+      <label class="button quiet"><span id="picture-text" data-i18n="picture"></span>
+        <input type="file" id="picture" accept="image/*" hidden></label>
+    </div>
+    <button type="button" id="picture-off" data-i18n="picture_off" hidden></button>
+    <h2 data-i18n="moves"></h2>
+    <div id="moves" class="moves"></div>
+  </section>
+
+  <section class="stage" id="stage">
+    <canvas id="view"></canvas>
+    <div class="views">
+      <button type="button" data-view="home" data-i18n="view_home"></button>
+      <button type="button" data-view="front" data-i18n="view_front"></button>
+      <button type="button" data-view="side" data-i18n="view_side"></button>
+      <button type="button" data-view="back" data-i18n="view_back"></button>
+      <button type="button" id="xray" aria-pressed="false" data-i18n="xray"></button>
+    </div>
+    <p id="hint" class="hint"></p>
+    <div class="drop" data-i18n="drop"></div>
+  </section>
+
+  <section class="panel right">
+    <div class="row">
+      <h2 data-i18n="joints"></h2>
+      <button type="button" id="center" class="quiet" data-i18n="center"></button>
+    </div>
+    <div id="joints"></div>
+    <label class="check"><input type="checkbox" id="both"><span data-i18n="both_arms"></span></label>
+    <p id="limp" class="note" data-i18n="motors_off" hidden></p>
+  </section>
+
+  <section class="panel editor">
+    <div class="tools">
+      <button type="button" id="play" class="main"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg><span></span></button>
+      <button type="button" id="record"><i class="dot"></i><span></span></button>
+      <button type="button" id="add" data-i18n="add_pose"></button>
+      <button type="button" id="remove" class="quiet" data-i18n="delete_pose" hidden></button>
+      <span id="status" class="status" role="status"></span>
+      <input id="title" maxlength="80" autocomplete="off" spellcheck="false" data-i18n-placeholder="title" data-i18n-label="title">
+      <label class="check"><input type="checkbox" id="loop"><span data-i18n="loop"></span></label>
+      <button type="button" id="save" data-i18n="save"></button>
+      <button type="button" id="export" class="quiet" data-i18n="export"></button>
+      <button type="button" id="delete" class="quiet" data-i18n="delete_move" hidden></button>
+      <button type="button" id="new" class="quiet" data-i18n="new_move"></button>
+    </div>
+    <div class="timeline">
+      <div class="lanes" id="lanes"></div>
+      <div class="area" id="area">
+        <canvas aria-hidden="true"></canvas>
+        <div class="keys"></div>
+        <div class="playhead"></div>
+        <p class="empty" id="empty" data-i18n="empty"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" hidden><span></span><button type="button" data-i18n="undo" hidden></button></div>
+<script type="module" src="/web/js/main.js"></script>
+</body>
+</html>
