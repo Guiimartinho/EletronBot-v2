@@ -98,23 +98,24 @@ def _pack(pixels: np.ndarray) -> bytes:
     return bytes(out)
 
 
-def _unpack(data: memoryview, at: int, count: int) -> tuple[np.ndarray, int]:
-    out = np.empty(count, np.uint16)
-    n = 0
-    while n < count:
+def _unpack(data: bytes, at: int, count: int) -> tuple[np.ndarray, int]:
+    """`count` pixels in runs, and where the data goes on after them."""
+    runs = []
+    while count > 0:
         control = data[at]
-        at += 1
-        run = control - 126 if control > 127 else control + 1
-        if n + run > count:
-            raise ValueError("a clip with too many pixels")
         if control > 127:
-            out[n:n + run] = data[at] | data[at + 1] << 8
-            at += 2
+            run, end = control - 126, at + 3
+            runs.append(data[at + 1:end] * run)
         else:
-            out[n:n + run] = np.frombuffer(data[at:at + 2 * run], "<u2")
-            at += 2 * run
-        n += run
-    return out, at
+            run, end = control + 1, at + 3 + 2 * control
+            runs.append(data[at + 1:end])
+        count -= run
+        at = end
+    if count < 0:
+        raise ValueError("a clip with too many pixels")
+    if at > len(data):
+        raise IndexError
+    return np.frombuffer(b"".join(runs), "<u2"), at
 
 
 def _pace(milliseconds: Sequence[int]) -> list[tuple[int, int]]:
@@ -175,23 +176,25 @@ def encode(pictures: Sequence[np.ndarray], milliseconds: Sequence[int], times: i
     return b"".join(out)
 
 
-def decode(data: bytes) -> Clip:
-    """What encode() was given, with the display's colours."""
-    view = memoryview(data)
+def decode(data: bytes, most_ms: int | None = None) -> Clip:
+    """What encode() was given, with the display's colours; with `most_ms`, only the pictures
+    that begin before that."""
     try:
-        magic, count, times, _, _ = HEAD.unpack_from(view)
+        magic, count, times, _, _ = HEAD.unpack_from(data)
         if magic != MAGIC or not count:
             raise ValueError("not a clip")
         at = HEAD.size
         pictures, milliseconds = [], []
         now = np.zeros((SIZE, SIZE), np.uint16)
         for _ in range(count):
-            ms, x, y, w, h = PICTURE.unpack_from(view, at)
+            if most_ms is not None and sum(milliseconds) >= most_ms:
+                break
+            ms, x, y, w, h = PICTURE.unpack_from(data, at)
             at += PICTURE.size
             if x + w > SIZE or y + h > SIZE:
                 raise ValueError("a clip with a picture larger than the display")
             now = now.copy()
-            pixels, at = _unpack(view, at, w * h)
+            pixels, at = _unpack(data, at, w * h)
             now[y:y + h, x:x + w] = pixels.reshape(h, w)
             pictures.append(from_565(now))
             milliseconds.append(ms)
@@ -203,14 +206,15 @@ def decode(data: bytes) -> Clip:
 # ------------------------------------------------------------- images and videos
 
 
-def read_image(data: bytes, most: int = MOST_PICTURES) -> tuple[list[np.ndarray], list[int]]:
-    """The pictures of an image or animation (whatever Pillow reads) and how long each one
-    stays, cut square and scaled to the display. What is transparent is black."""
+def read_image(source: bytes | str | Path, most: int = MOST_PICTURES) -> tuple[list[np.ndarray], list[int]]:
+    """The pictures of an image or animation (whatever Pillow reads), given as its bytes or its
+    file, and how long each one stays, cut square and scaled to the display. What is
+    transparent is black."""
     from PIL import Image, ImageOps, ImageSequence
 
     pictures, milliseconds = [], []
     try:
-        with Image.open(io.BytesIO(data)) as image:
+        with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as image:
             if image.width * image.height > MOST_PIXELS:
                 raise ValueError("the image is too large")
             for frame in ImageSequence.Iterator(image):
@@ -254,16 +258,26 @@ def read_video(path: str | Path, most: int = MOST_PICTURES) -> tuple[list[np.nda
     finally:
         video.release()
     if not pictures:
-        raise ValueError(f"not a video that can be read: {path}")
+        raise ValueError("not an image or a video that can be read")
     return pictures, milliseconds
+
+
+def is_clip(source: bytes | str | Path) -> bool:
+    if isinstance(source, bytes):
+        return source.startswith(MAGIC)
+    with open(source, "rb") as file:
+        return file.read(len(MAGIC)) == MAGIC
 
 
 def convert(source: bytes | str | Path) -> bytes:
     """A clip from an image or animation, given as its bytes or its file, or from a video's
-    file."""
-    try:
+    file. What is a clip already stays as it is."""
+    if is_clip(source):
         data = source if isinstance(source, bytes) else Path(source).read_bytes()
-        pictures, milliseconds = read_image(data)
+        decode(data)                    # it says what is wrong with it
+        return data
+    try:
+        pictures, milliseconds = read_image(source)
     except NotAnImage:
         if isinstance(source, bytes):
             raise
@@ -278,18 +292,19 @@ def main(arguments: Iterable[str]) -> int:
     try:
         if len(given) == 2 and given[0] == "--info":
             data = Path(given[1]).read_bytes()
+            decode(data)                # it says what is wrong with it
         elif len(given) == 2:
             data = convert(given[0])
             Path(given[1]).write_bytes(data)
         else:
             print("usage: ebclip.py PICTURE CLIP.ebc | --info CLIP.ebc", file=sys.stderr)
             return 2
-        clip = decode(data)
     except (OSError, ValueError) as e:
         print(f"ebclip: {e}", file=sys.stderr)
         return 1
-    print(f"{given[1]}: {len(clip.pictures)} pictures, {sum(clip.milliseconds) / 1000:.1f} s"
-          f"{f', shown {clip.times} times' if clip.times > 1 else ''}, {(len(data) + 1023) // 1024} KB")
+    _, count, times, _, total = HEAD.unpack_from(data)
+    print(f"{given[1]}: {count} pictures, {total / 1000:.1f} s"
+          f"{f', shown {times} times' if times > 1 else ''}, {(len(data) + 1023) // 1024} KB")
     return 0
 
 

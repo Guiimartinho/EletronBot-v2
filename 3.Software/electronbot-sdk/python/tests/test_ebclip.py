@@ -55,8 +55,8 @@ def test_every_colour_of_the_format_survives():
 def test_runs_of_any_length(lengths):
     pixels = np.concatenate([np.full(n, 1 + i, np.uint16) for i, n in enumerate(lengths)])
     packed = ebclip._pack(pixels)
-    back, used = ebclip._unpack(memoryview(packed), 0, len(pixels))
-    assert np.array_equal(back, pixels) and used == len(packed)
+    back, used = ebclip._unpack(b"??" + packed + b"??", 2, len(pixels))
+    assert np.array_equal(back, pixels) and used == 2 + len(packed)
 
 
 def test_pixels_that_do_not_repeat_take_little_more_than_themselves():
@@ -197,11 +197,23 @@ def test_a_video(tmp_path):
     assert b > 200 and r < 60 and g < 60
 
 
+def test_a_clip_stays_as_it_is(tmp_path):
+    clip = ebclip.encode([plain((9, 9, 200)), with_square(10, 10), plain()], [1000, 500, 2000])
+    path = tmp_path / "wave.gif"            # whatever its name
+    path.write_bytes(clip)
+    assert ebclip.convert(clip) == ebclip.convert(path) == ebclip.convert(str(path)) == clip
+    with pytest.raises(ValueError, match="cut short"):
+        ebclip.convert(clip[:-1])
+    # Only the pictures that begin before some moment.
+    assert [ebclip.decode(clip, ms).milliseconds for ms in (1, 1000, 1001, 1500, 9999)] == [
+        [1000], [1000], [1000, 500], [1000, 500], [1000, 500, 2000]]
+
+
 def test_a_file_that_is_neither(tmp_path):
     pytest.importorskip("cv2")
     path = tmp_path / "notes.txt"
     path.write_text("nothing to see")
-    with pytest.raises(ValueError, match="not a video"):
+    with pytest.raises(ValueError, match="not an image or a video"):
         ebclip.convert(path)
 
 
