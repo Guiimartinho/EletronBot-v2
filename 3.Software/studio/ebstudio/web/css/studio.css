@@ -185,6 +185,7 @@ main {
 .app .switch { width: max-content; }
 .app .note { font-size: 12px; }
 .app.bad .note { color: var(--rec); }
+.several { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; font-size: 13px; }
 .app select { min-height: 28px; padding: 2px 8px; font-size: 13px; }
 .camera { position: absolute; left: 14px; bottom: 14px; width: min(220px, 34%); border-radius: 8px; border: 1px solid var(--line); background: #000; }
 

@@ -67,6 +67,11 @@ def test_what_may_be_wrong_with_a_program(tmp_path):
         toy.start("", {"camera": "0; rm -rf"})
     with pytest.raises(ValueError, match="no such speed"):
         toy.start("", {"speed": "9"})
+    with pytest.raises(ValueError, match="no such camera"):
+        toy.start("", {"camera": "0,0"})                # only one
+    toy.app = App("toy", "toy", "toy.py", (), {"what": ("a", "b", "c")}, ("what",))
+    with pytest.raises(ValueError, match="no such what"):
+        toy.start("", {"what": "a,d"})
     assert not toy.running
     toy = make(tmp_path, GOOD, needs=("json", "a_module_that_is_not_there"))
     assert toy.missing() == "pip install -r 3.Software/toy/requirements.txt"
@@ -221,7 +226,7 @@ def test_the_page_starts_and_stops_them(server, tmp_path, monkeypatch):
     make(tmp_path, GOOD)
     studio.apps = Apps(tmp_path)
     studio.apps.url = url
-    assert c.info()["apps"] == [{"name": "toy", "missing": "", "options": {}}]
+    assert c.info()["apps"] == [{"name": "toy", "missing": "", "options": {}, "several": []}]
     c.call("app", name="toy", on=True)
     assert until(lambda: c.state()["apps"].get("toy") == {"on": True, "note": "following"})
     c.call("app", name="toy", on=False)
