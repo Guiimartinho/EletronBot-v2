@@ -24,11 +24,13 @@ from .cards import Card, card
 from .faces import LOOKS, SIZE, Face, color_of
 from .link import LinkError, open_link
 from .moves import Move, from_recording
+from .reflexes import HELD, REFLEXES, Reflex, falling
 
 log = logging.getLogger("ebstudio")
 
 FPS = 30
 RETRY = 2.0                 # seconds between tries to reach a robot that went away
+FREE = 1.0                  # so long after somebody moved the joints, they may answer to what it notices
 RECORD_SECONDS = 300.0
 PICTURE_FRAMES = 300            # 50 MB
 PICTURE_PIXELS = 40_000_000
@@ -68,10 +70,11 @@ class Picture:
 
 
 class Playing:
-    """A move under way. It first takes the robot to where the move starts."""
+    """A move under way. It first takes the robot to where the move starts. `own`: nobody
+    asked for it, it is the robot's answer to something."""
 
-    def __init__(self, move: Move, loop: bool, start: float):
-        self.move, self.loop, self.t = move, loop, start
+    def __init__(self, move: Move, loop: bool, start: float, own: bool = False):
+        self.move, self.loop, self.t, self.own = move, loop, start, own
         self.running = False        # False while it goes to the first pose
         self.paused = False
 
@@ -92,6 +95,12 @@ class Engine:
         self.target = dict.fromkeys(joints.NAMES, 0.0)
         self.measured = dict.fromkeys(joints.NAMES, 0.0)
         self.playing: Playing | None = None
+        self.used = -100.0                  # when somebody last moved the joints
+
+        self.senses: dict | None = None     # what the robot noticed around it (link.SdkLink)
+        self.reacts = True                  # whether it answers to that
+        self.reflex: tuple[Reflex, float] | None = None     # its answer, and since when
+        self.told: deque[str] = deque()     # what the emulated robot has to notice
 
         self.rng = random.Random(seed)
         self.face = Face(seed)
@@ -169,6 +178,8 @@ class Engine:
         measured = None
         if link is not None:
             try:
+                if self.told:
+                    link.notice(self.told.popleft())
                 measured = link.send(image, pose, motors)       # on USB this waits for the robot
             except LinkError as e:
                 self._lost(str(e), now)
@@ -177,6 +188,7 @@ class Engine:
                 self.measured = measured
                 if not motors and not self.motors:              # they are where a hand left them
                     self.mover.jump(measured)
+                self._feel(link.senses, now)
             self._record(now)
             self.frame += 1
             self.times.append(now)
@@ -200,7 +212,8 @@ class Engine:
                 self.error, self.retry_at, self.motors = str(e), now + RETRY, False
             return
         with self.lock:
-            self.link, self.error = link, ""
+            self.link, self.error, self.senses = link, "", None
+            self.told.clear()
             # A real robot stays limp until somebody turns the motors on: nobody knows
             # how its joints were left. Then they start from where they are.
             self.motors = link.emulated
@@ -210,7 +223,7 @@ class Engine:
         log.warning("the robot stopped answering: %s", why)
         self.link.close()
         with self.lock:
-            self.link, self.error, self.retry_at = None, why, now + RETRY
+            self.link, self.error, self.retry_at, self.senses = None, why, now + RETRY, None
             self.motors, self.playing = False, None
 
     def _goal(self, dt: float) -> tuple[dict[str, float], float, bool]:
@@ -234,16 +247,45 @@ class Engine:
                     return self.target, dt, False
         return {**self.target, **p.move.pose(p.t)}, dt, True
 
+    def _feel(self, senses: dict | None, now: float) -> None:
+        """Answer to what the robot noticed since the last frame."""
+        before, self.senses = self.senses, senses
+        if not self.reacts or not senses or not before or senses["count"] == before["count"]:
+            return
+        reflex = REFLEXES.get(senses["event"])
+        if reflex is None:                  # a newer firmware's
+            return
+        self.passing = reflex.face, now + reflex.seconds
+        self.reflex = reflex, now
+        if senses["held"]:
+            if self.playing is not None and self.playing.own:
+                self.playing = None
+        elif self.motors and self.playing is None and now - self.used >= FREE:
+            answer = reflex.answer(self.target)
+            if answer is not None:
+                self.playing = Playing(answer, False, 0.0, own=True)
+
     def _draw(self, now: float) -> np.ndarray:
         if self.passing is not None and now >= self.passing[1]:
             self.passing = None
+        held = self.reacts and self.senses is not None and self.senses["held"]
         name = self.expression
         if self.playing is not None:
             name = self.playing.move.face(self.playing.t) or name
+        if held and name == "neutral":      # nobody chose another
+            name = HELD
         if self.passing is not None:
             name = self.passing[0]
         self.face.show(name, now)
-        if now - self.looked > 4 and now >= self.wander:        # nobody says where: look around
+        reflex, since = self.reflex or (None, now)
+        if reflex is not None and now - since >= reflex.seconds:
+            reflex = self.reflex = None
+        if reflex is not None and reflex.look:
+            place = int((now - since) / reflex.seconds * len(reflex.look))
+            self.face.look(*reflex.look[min(place, len(reflex.look) - 1)])
+        elif held:
+            self.face.look(*falling(self.senses["accel"]))
+        elif now - self.looked > 4 and now >= self.wander:      # nobody says where: look around
             home = self.rng.random() < 0.45
             self.face.look(*((0, 0) if home else (self.rng.uniform(-0.8, 0.8), self.rng.uniform(-0.4, 0.4))))
             self.wander = now + self.rng.uniform(1.2, 3.8)
@@ -298,6 +340,7 @@ class Engine:
                 self.target.update(self.mover.at)
                 self.playing = None
             self.target.update(clean)
+            self.used = self.clock()
 
     def center(self) -> None:
         self.set_joints(dict.fromkeys(joints.NAMES, 0.0))
@@ -353,6 +396,16 @@ class Engine:
             self.playing = Playing(move, move.loop if loop is None else bool(loop),
                                    joints.clamp(float(start), 0.0, move.duration))
 
+    def notice(self, event: str) -> None:
+        """Have the emulated robot notice something (one of reflexes.REFLEXES), as if there were
+        a hand in front of it, or around it."""
+        if event not in REFLEXES:
+            raise ValueError(f"it does not notice {event!r} (it does: {', '.join(REFLEXES)})")
+        with self.lock:
+            if self.link is None or not self.link.emulated:
+                raise ValueError("only the emulated robot can be told what to notice")
+            self.told.append(event)
+
     def pause(self, on: bool = True) -> None:
         with self.lock:
             if self.playing is not None:
@@ -397,6 +450,8 @@ class Engine:
                 "target": _rounded(joints.safe(self.target if p is None else {**self.target, **p.move.pose(p.t)})),
                 "joints": _rounded(self.measured),
                 "trouble": dict(link.trouble) if link else {},
+                "senses": None if self.senses is None else {**self.senses, "accel": [round(a, 2) for a in self.senses["accel"]]},
+                "reacts": self.reacts,
                 "expression": self.expression,
                 "face": self.face.name,
                 "picture": self.picture is not None,

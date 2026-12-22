@@ -189,6 +189,7 @@ main {
 [role=tabpanel] { display: grid; gap: 12px; }
 .app { display: grid; gap: 7px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
 .app + .app { padding-top: 14px; }
+.app .moves { margin-top: 6px; }
 .app .switch { width: max-content; }
 .app .note { font-size: 12px; }
 .app.bad .note { color: var(--rec); }

@@ -54,6 +54,7 @@ class Studio:
         self.portraits: dict[str, bytes] = {}
         self.moves_changed = 0
         self.preview: tuple[int, bytes] = (0, b"")
+        engine.reacts = self.apps.settings.of("senses").get("react") != "off"
         self.commands = {
             "robot": lambda a: engine.connect(_text(a, "where")),
             "motors": lambda a: engine.set_motors(bool(a.get("on"))),
@@ -68,6 +69,8 @@ class Studio:
             "seek": lambda a: engine.seek(_number(a, "t")),
             "stop": lambda a: engine.stop_move(),
             "record": self._record,
+            "react": self._react,
+            "notice": lambda a: engine.notice(_text(a, "event")),
             "app": self._app,
         }
 
@@ -122,6 +125,10 @@ class Studio:
     def _record(self, a: dict) -> dict | None:
         move = self.engine.record(bool(a.get("on")), str(a.get("title") or ""))
         return None if move is None else move.to_dict()
+
+    def _react(self, a: dict) -> None:
+        self.engine.reacts = on = _boolean(a, "on")
+        self.apps.settings.put("senses", {"react": "on" if on else "off"})
 
     def _app(self, a: dict) -> None:
         chosen = {k: v for k, v in a.items() if k not in ("name", "on")}

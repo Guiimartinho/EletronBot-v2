@@ -29,7 +29,8 @@ class SdkLink:
     "loopback", the one the SDK emulates.
 
     `trouble` is what the robot says is wrong with its joints: {name: "blocked"} for one that
-    met something and gave way, or "missing" for one whose servo does not answer."""
+    met something and gave way, or "missing" for one whose servo does not answer. `senses` is
+    what it noticed around it, as electronbot.Robot.senses() has it: None if it does not say."""
 
     def __init__(self, where: str, library: str | None = None):
         electronbot = _binding()
@@ -38,6 +39,7 @@ class SdkLink:
         self.emulated = where == EMULATED
         self.detail = "electronbot-sdk " + electronbot.version(library)
         self.trouble: dict[str, str] = {}
+        self.senses: dict | None = None
         try:
             self.bot = electronbot.Robot(where, library=library)
             self.bot.set_hold(HOLD)
@@ -52,9 +54,14 @@ class SdkLink:
             self.bot.sync()
             health = self.bot.health() or {}
             self.trouble = {NAMES[j - 1]: what for what in ("blocked", "missing") for j in health.get(what, [])}
+            self.senses = self.bot.senses()
             return dict(zip(NAMES, self.bot.joints()))
         except self.error_type as e:
             raise LinkError(str(e)) from None
+
+    def notice(self, event: str) -> None:
+        """The emulated robot only: have it notice something."""
+        self.bot.loopback_notice(event)
 
     def close(self) -> None:
         self.bot.close()
@@ -68,6 +75,7 @@ class PythonLink:
     def __init__(self):
         self.where, self.emulated, self.detail = EMULATED, True, "without the SDK"
         self.trouble: dict[str, str] = {}
+        self.senses = {"event": None, "count": 0, "held": False, "accel": [0.0, 0.0, 1.0], "gestures": True, "motion": True}
         self.at = dict.fromkeys(NAMES, 0.0)
         self.shown = None
         self.frames = 0
@@ -81,6 +89,10 @@ class PythonLink:
         self.shown = rgb
         self.frames += 1
         return before
+
+    def notice(self, event: str) -> None:
+        held = {"picked_up": True, "shaken": True, "put_down": False}.get(event, self.senses["held"])
+        self.senses = {**self.senses, "event": event, "count": (self.senses["count"] + 1) % 16, "held": held}
 
     def close(self) -> None:
         pass
