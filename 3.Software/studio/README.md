@@ -40,6 +40,8 @@ Turn them on at the top of the page: it holds the position it is in and goes on 
   or the expression.
 - **Record a move.** Press *Record* and move the robot. With a real robot and its motors off,
   move its arms by hand: the Studio records what the joints measure.
+- **Modes** turn on programs that make the robot do more, each in its own folder:
+  [*Imitate you*](../mimic/). They use the API below, like any other program.
 - *Save* puts the move in `my-moves/`, as JSON; *Export* downloads it. A move dropped on the
   robot opens.
 
@@ -73,6 +75,7 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 | `pause`, `seek` | `{"on": true}`, `{"t": 1.2}` | Of the move being played |
 | `record` | `{"on": true}`, then `{"on": false, "title": "Mine"}` | The second one answers with the move |
 | `motors` | `{"on": true}` | |
+| `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off |
 | `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
 | `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it away |
 
@@ -87,6 +90,12 @@ curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
 - The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
   the same commands: `{"do": "joints", "body": 30}`; with an `"id"`, it answers.
 - What is wrong comes back as `{"error": "..."}`.
+- From Python, `ebstudio/client.py` does all this with nothing else to install:
+
+  ```python
+  from ebstudio.client import Client
+  Client().call("play", name="wave")
+  ```
 
 **Who may use it.** Programs and browsers on this computer. Another device needs `--lan` and
 the key, in the address (`?key=...`) or as `Authorization: Bearer KEY`. Web sites open in the
@@ -115,6 +124,8 @@ where it was.
 | `ebstudio/moves.py`, `ebstudio/moves/` | The moves' format and curves; the 14 that come with it |
 | `ebstudio/link.py` | The robot: the host SDK's, or an emulated one in Python |
 | `ebstudio/server.py` | The page and the API |
+| `ebstudio/client.py` | The API for Python programs |
+| `ebstudio/apps.py` | Starts and stops the modes |
 | `ebstudio/web/` | The page: plain JavaScript, no build step. `vendor/` has [three.js](https://threejs.org) (MIT) |
 | `tools/build_model.py` | Makes the 3D model from the CAD export and the boards' pictures |
 | `tools/build_three.py` | Bundles three.js, pinned and checked |

@@ -46,6 +46,7 @@ Estas pessoas contribuíram com o original, e o trabalho delas também está nel
 | **Biblioteca para PC (SDK)** | DLLs em C++ que precisam do OpenCV e do driver libusb-win32 | Uma biblioteca pequena em C, sobre a libusb-1.0, com versão para Python e ferramenta de linha de comando. Mantém as chamadas `AHK_*` do original e sabe emular o robô |
 | **Webcam** | Uma demonstração que põe o seu rosto no visor do robô e acena | Um programa que vira o robô para seguir você, mostra olhos animados e cria uma câmera virtual para videochamadas |
 | **Firmware da cabeça** | STM32 HAL e FreeRTOS | Zephyr, com o mesmo protocolo USB. Um servo que para de responder não trava mais o visor nem o USB |
+| **Imitar você** | Uma demonstração para AutoHotkey, com um programa de gestos à parte: quatro gestos | [O robô faz o que você faz](3.Software/mimic/), a partir de uma câmera comum: braços, corpo, cabeça e a expressão do seu rosto |
 | **Proteção do robô** | As juntas pulam para onde o PC mandar e ficam lá para sempre | O [firmware](2.Firmware/electronbot-zephyr/README.md#protecting-the-robot) limita a velocidade, abre o braço levantado para não bater na cabeça, para de forçar quando algo impede uma junta e descansa quando o programa do PC some |
 | **Firmware dos servos** | Para o STM32F042, em versões HAL e LL | O original continua valendo; há uma versão em Zephyr como referência para um chip maior |
 | **Placas** | Altium Designer e arquivos Gerber | Também em KiCad 10, que é gratuito: as mesmas ligações e trilhas, [imagens em 3D](1.Hardware/kicad/README.md#in-3d), STEP e GLB |
@@ -91,6 +92,7 @@ python main.py --sim --preview --no-vcam
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Um firmware de servo em Zephyr, para a `nucleo_g431rb` (o STM32F042 da placa é pequeno demais para o Zephyr) | Compila; 11 testes em malha fechada em hardware emulado |
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | A biblioteca para PC: C sobre a libusb-1.0, versão para Python, ferramenta de linha de comando e um robô emulado | Compila com Visual Studio, MinGW-w64 e GCC e passa nos testes, no Windows 10 e no Linux |
 | [`3.Software/studio/`](3.Software/studio/) | O Studio: o robô em 3D no navegador, as expressões e os movimentos dele, e uma API para outros programas | 74 testes, com o robô emulado, no Windows 10 e no Linux; a página usada no Chrome |
+| [`3.Software/mimic/`](3.Software/mimic/) | O robô imita você: a sua pose e o seu rosto, a partir de uma câmera | 16 testes, com uma pessoa desenhada de ângulos conhecidos, no Windows 10 e no Linux |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | A webcam que segue o seu rosto, com um emulador do robô | 114 testes e uma execução completa com o emulador, no Windows 10 e no Linux |
 | [`4.CAD-Model/`](4.CAD-Model/) | A [animação](4.CAD-Model/README.md#animation) e o kit de peças para impressão 3D (STL, com nomes em inglês) | Os movimentos batem com as faixas do firmware e com o modelo CAD; toda peça do kit é uma malha fechada, pronta para imprimir |
 | [`5.Docs/`](5.Docs/) | Análise do original, roteiro e planos | n/a |
