@@ -86,6 +86,7 @@ from probing it.
 ```bash
 electronbot-cli check       # one black frame, motors off; prints the six joint angles
 electronbot-cli pattern     # colour bars with a moving line (150 frames)
+electronbot-cli senses      # what it notices: pass a hand in front of its chest, lift it, shake it
 ```
 
 `electronbot-cli` is in the SDK's build folder (`build/Release/` with Visual
@@ -97,8 +98,8 @@ python 6.Tests/bring-up/check_robot.py
 ```
 
 It lists the cameras (the robot's camera is one of them), loads the SDK,
-connects, sends a black frame with the motors off and prints the joint
-angles. Each step says ok or FAIL, and what to do about a FAIL. The CI runs it
+connects, sends a black frame with the motors off, prints the joint
+angles, and says whether the gesture and motion sensors answer. Each step says ok or FAIL, and what to do about a FAIL. The CI runs it
 against the robot the SDK emulates (`--robot loopback`).
 
 ## 4. Calibrate the servos
@@ -118,6 +119,10 @@ addresses, the PID values of the original robot and both procedures:
 - [ ] `electronbot-cli check` answers, and `electronbot-cli pattern` shows on
       the display.
 - [ ] `check_robot.py` says PASS.
+- [ ] `electronbot-cli senses`: on the table the acceleration is about 0, 0, 1 and it says
+      *standing still*; it names a wave, a hand to the left and one to the right, as you see
+      them; it says *picked up* and *put down*. If a side is wrong, the sensor is not mounted
+      as the CAD model has it: see `src/sensors.c` in the firmware.
 - [ ] All six servos respond and are calibrated.
 - [ ] Power holds when several servos move (no brown-out, no disconnect).
 

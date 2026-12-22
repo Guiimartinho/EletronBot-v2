@@ -24,6 +24,7 @@ def test_passes_against_the_emulated_robot(sdk, capsys):
     out = capsys.readouterr().out
     assert "connected (loopback)" in out and "a black frame sent, motors off" in out
     assert "j6 body" in out and "RESULT: PASS" in out
+    assert "its gesture sensor answers" in out and "its motion sensor answers" in out
 
 
 def test_says_which_servos_do_not_answer(sdk, capsys, monkeypatch):
@@ -33,6 +34,16 @@ def test_says_which_servos_do_not_answer(sdk, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "2 of 6 servos do not answer" in out
     assert out.count("no answer from its servo") == 2 and "j3 left arm pitch    no answer" in out
+
+
+def test_says_which_sensor_does_not_answer(sdk, capsys, monkeypatch):
+    monkeypatch.setattr(check_robot.electronbot.Robot, "senses", lambda self: {"gestures": False, "motion": True})
+    assert check_robot.main(["--robot", "loopback", "--sdk", sdk, "--max-cam", "0"]) == 0       # it does without it
+    out = capsys.readouterr().out
+    assert "[warn] its gesture sensor does not answer" in out and "its motion sensor answers" in out
+    monkeypatch.setattr(check_robot.electronbot.Robot, "senses", lambda self: None)             # the original firmware
+    assert check_robot.main(["--robot", "loopback", "--sdk", sdk, "--max-cam", "0"]) == 0
+    assert "sensor" not in capsys.readouterr().out
 
 
 def test_fails_without_a_robot(sdk, capsys):
