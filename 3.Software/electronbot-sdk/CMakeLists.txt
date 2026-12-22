@@ -8,7 +8,7 @@
 # Windows: Visual Studio 2019 or later, or MinGW-w64; libusb is built here
 # from its pinned source. Linux: gcc or clang and libusb-1.0-0-dev.
 cmake_minimum_required(VERSION 3.20)
-project(electronbot VERSION 1.0.0 LANGUAGES C)
+project(electronbot VERSION 1.1.0 LANGUAGES C)
 
 option(EB_WITH_LIBUSB "The USB transport, on libusb-1.0" ON)
 option(EB_BUILD_TESTS "The tests (ctest)" ON)

@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define EB_VERSION "1.0.0"
+#define EB_VERSION "1.1.0"
 
 /* Open a transport. On failure `err` (`errlen` bytes) says why, in words. */
 int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, size_t errlen);

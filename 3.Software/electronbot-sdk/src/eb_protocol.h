@@ -17,7 +17,8 @@
  *
  * The 32-byte blocks (status and extra): byte 0 is the enable flag (0 in
  * the status), bytes 1 to 24 six little-endian float32 joint angles in
- * degrees, bytes 25 to 31 unused.
+ * degrees. The original leaves bytes 25 to 31 at 0; this project's firmware
+ * uses them when byte 25 is EB_EXTRA_MARK (src/protocol.h there).
  */
 #ifndef EB_PROTOCOL_H_
 #define EB_PROTOCOL_H_
@@ -40,6 +41,14 @@ extern "C" {
 #define EB_TAIL_IMAGE_BYTES   (EB_CHUNK_IMAGE_BYTES - EB_CHUNK_BODY_BYTES) /* 192 */
 #define EB_TAIL_BYTES         (EB_TAIL_IMAGE_BYTES + EB_EXTRA_BYTES)       /* 224 */
 #define EB_STATUS_BYTES       32
+
+#define EB_EXTRA_MARK         0xEB
+#define EB_EXTRA_MARK_AT      25
+#define EB_EXTRA_HOLD_AT      26   /* to the robot: tenths of a second */
+#define EB_STATUS_FLAGS_AT    26   /* from it: a bit per blocked joint, 0x40 parked */
+#define EB_STATUS_MISSING_AT  27   /* from it: a bit per servo that does not answer */
+#define EB_STATUS_PARKED      0x40
+#define EB_STATUS_JOINTS      0x3F
 
 /* A status read asks for a whole high-speed packet, so a longer packet
  * cannot overflow the buffer; the robot sends 32 bytes. */

@@ -9,6 +9,7 @@
 
 #include "protocol.h"
 #include "servo_bus.h"
+#include "watchdog.h"
 
 LOG_MODULE_REGISTER(eb_servo, CONFIG_EB_LOG_LEVEL);
 
@@ -35,6 +36,9 @@ int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],
 	k_mutex_lock(&bus_lock, K_FOREVER);
 
 	for (int i = 0; i < CONFIG_EB_SERVO_WRITE_ATTEMPTS; i++) {
+		/* On a stuck bus each attempt takes a while to fail: that is
+		 * a robot without joints, not a stuck firmware. */
+		eb_watchdog_feed();
 		ret = i2c_write(bus, tx, EB_SERVO_MSG_LEN, addr);
 		if (ret == 0) {
 			break;
@@ -45,6 +49,7 @@ int eb_servo_transact(uint8_t addr, const uint8_t tx[EB_SERVO_MSG_LEN],
 		/* The servo prepares its answer after the write; if the read
 		 * comes too early it is refused, so try again shortly. */
 		for (int i = 0; i < CONFIG_EB_SERVO_READ_ATTEMPTS; i++) {
+			eb_watchdog_feed();
 			ret = i2c_read(bus, rx, EB_SERVO_MSG_LEN, addr);
 			if (ret == 0) {
 				break;

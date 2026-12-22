@@ -123,8 +123,25 @@ EB_API int eb_set_image(eb_robot *bot, const uint8_t *rgb);
  * the servo motors on (non-zero) or off. */
 EB_API int eb_set_joints(eb_robot *bot, const float angles[EB_JOINT_COUNT], int enable);
 
+/* How long the robot holds its pose with no frames coming, because this
+ * program ended or hung: `seconds`, up to 25.5, in steps of 0.1; 0 for ever.
+ * After that the joints go to the middle and the motors go off, until the
+ * next frame. Without this call the robot decides (30 s). For this project's
+ * firmware: the original one always holds the pose. */
+EB_API int eb_set_hold(eb_robot *bot, float seconds);
+
+/* What the robot says of its joints, as of the last frame sent: a bit per
+ * joint, j1 in bit 0. Each pointer may be NULL.
+ *   blocked  something is in the way, and the joint gave up
+ *   missing  the joint's servo does not answer
+ *   parked   1 if the robot had gone to rest (eb_set_hold())
+ * EB_ERR_NOT_SUPPORTED before the first frame, and with the original
+ * firmware, which says nothing of this. */
+EB_API int eb_get_health(eb_robot *bot, int *blocked, int *missing, int *parked);
+
 /* Raw access to the 32-byte block sent with the frames: copies `len`
- * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24. */
+ * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24,
+ * and eb_set_hold() bytes 25 and 26. */
 EB_API int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len);
 
 /* Send the image, set-points and extra block, as they are now, as the

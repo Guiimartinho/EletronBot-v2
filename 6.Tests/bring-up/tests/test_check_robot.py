@@ -26,6 +26,15 @@ def test_passes_against_the_emulated_robot(sdk, capsys):
     assert "j6 body" in out and "RESULT: PASS" in out
 
 
+def test_says_which_servos_do_not_answer(sdk, capsys, monkeypatch):
+    monkeypatch.setattr(check_robot.electronbot.Robot, "health",
+                        lambda self: {"blocked": [], "missing": [3, 6], "parked": False})
+    assert check_robot.main(["--robot", "loopback", "--max-cam", "0"]) != 0
+    out = capsys.readouterr().out
+    assert "2 of 6 servos do not answer" in out
+    assert out.count("no answer from its servo") == 2 and "j3 left arm pitch    no answer" in out
+
+
 def test_fails_without_a_robot(sdk, capsys):
     assert check_robot.main(["--robot", "usb:dead:beef", "--sdk", sdk, "--max-cam", "0"]) == 1
     out = capsys.readouterr().out

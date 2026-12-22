@@ -38,3 +38,17 @@ Missing Servos Do Not Stop The Firmware
     Wait For Line On Uart    no answer
     Write Line To Uart    eb status
     Wait For Line On Uart    chunks 0 frames 0
+    Wait For Line On Uart    motors off
+    Wait For Line On Uart    joint 6 (body): 0.0, set to 0.0, no answer from its servo
+    Provides    running
+
+The Watchdog Restarts A Stuck Firmware
+    Requires    running
+    # Fed, it never bites.
+    Test If Uart Is Idle    6
+    Write Line To Uart    eb watchdog
+    Wait For Line On Uart    restarts in
+    Wait For Line On Uart    ElectronBot head firmware    timeout=10
+    Wait For Line On Uart    GC9A01 ready
+    Write Line To Uart    eb status
+    Wait For Line On Uart    motors off

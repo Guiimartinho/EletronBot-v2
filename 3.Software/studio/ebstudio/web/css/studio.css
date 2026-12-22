@@ -159,6 +159,7 @@ main {
 .joint { display: grid; grid-template-columns: 58px 1fr 50px; align-items: center; gap: 9px; }
 .joint > span { color: var(--ink-2); font-size: 13px; }
 .joint output { font: 12.5px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+.joint output.wrong { font: 600 11px/1.15 var(--sans); color: var(--rec); }
 .slide { position: relative; height: 24px; }
 .slide::before, .slide b { content: ""; position: absolute; background: var(--ink-3); }
 .slide::before { left: 0; right: 0; top: 11px; height: 2px; border-radius: 1px; background: var(--line); }

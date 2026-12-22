@@ -59,7 +59,8 @@ def pattern(seed):
 
 
 def test_the_library_is_found_and_reports_its_version(library, monkeypatch):
-    assert eb.version(library) == "1.0.0"
+    header = open(os.path.join(eb.SDK_DIR, "src", "eb_internal.h"), encoding="utf-8").read()
+    assert f'#define EB_VERSION "{eb.version(library)}"' in header
     assert eb.find_library(library) == library
     monkeypatch.setenv("ELECTRONBOT_SDK", os.path.dirname(library))
     assert eb.find_library() == library
@@ -111,6 +112,44 @@ def test_raw_extra_bytes(bot):
     bot.wait()
     _, extra = bot.loopback_received()
     assert extra[:2] == b"\x05\x06"
+
+
+def test_the_hold_time_and_the_joints_health(bot):
+    assert bot.health() is None                     # nothing said yet
+    bot.set_hold(1.5)
+    bot.sync()
+    bot.wait()
+    assert bot.health() == {"blocked": [], "missing": [], "parked": False}
+    _, extra = bot.loopback_received()
+    assert extra[25:27] == bytes([0xEB, 15])
+    with pytest.raises(eb.RobotError) as e:
+        bot.set_hold(60)
+    assert e.value.code == eb.ERR_INVALID
+
+
+def test_the_health_bits_are_joint_numbers(bot, monkeypatch):
+    class Library:
+        def eb_get_health(self, handle, blocked, missing, parked):
+            blocked.value, missing.value, parked.value = 0b100001, 0b000110, 1
+            return eb.OK
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    real = bot._lib
+    monkeypatch.setattr(bot, "_lib", Library())
+    assert bot.health() == {"blocked": [1, 6], "missing": [2, 3], "parked": True}
+
+
+def test_an_older_library_says_so():
+    class Old:
+        def __getattr__(self, name):
+            if name == "eb_set_hold":
+                raise AttributeError(name)
+            return type("Function", (), {})()
+
+    with pytest.raises(RuntimeError, match="older than electronbot.py"):
+        eb._declare(Old())
 
 
 def test_wrong_sizes_are_refused(bot):

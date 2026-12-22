@@ -8,6 +8,8 @@
 | GC9A01 init and stripes (SPI with DMA) | Works | Init table equal to the original's (`tests/test_legacy_reference.py`); emulated panel; Renode |
 | Joints over I2C (original 5-byte messages) | Works | Six emulated ServoDrives: set points, enable, out-of-range, missing servo |
 | Resync after a host restart in the middle of a frame | Works | `tests/stream` |
+| Protections: top speeds, raised arms open, blocked joints, rest when the host is gone | Work | `tests/safety`: 16 cases, with 50,000 random movements; `tests/stream` runs with and without them |
+| Watchdog | Restarts a stuck firmware | Renode |
 | Board pins and clocks | Same as the original CubeMX project | Checked against `ElectronBot-fw.ioc` |
 | Builds for `electronbot_f405` | Yes | Zephyr 4.5.1, SDK 1.0.1: about 114 KB of flash (11%), 108 KB of RAM (85%) |
 | Boots on an emulated STM32F405 | Yes | Renode (`tests/renode`): LCD lines, shell, empty I2C bus |
@@ -18,5 +20,7 @@
 - the OTG HS controller with the ULPI PHY (Renode has no model of it, and `native_sim` uses a virtual controller);
 - the real SPI timing at 42 MHz;
 - the electrical I2C bus.
+
+**Chosen, not measured:** the joints' top speeds, and how far (10° of the servo, or 40% of its range) and how long (1.2 s) a joint has to be away from its set-point to count as blocked. A servo that is slow, or not calibrated, may need more.
 
 The first test on the hardware is enumeration (VID 0x1001, PID 0x8023, high speed, WinUSB installed by Windows), then `electronbot-cli check`.

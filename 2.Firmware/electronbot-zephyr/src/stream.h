@@ -26,4 +26,7 @@ void eb_stream_run(struct eb_robot *robot);
 
 void eb_stream_get_stats(struct eb_stream_stats *out);
 
+/* The robot it runs, for the shell; NULL before eb_stream_run(). */
+const struct eb_robot *eb_stream_robot(void);
+
 #endif /* ELECTRONBOT_STREAM_H_ */

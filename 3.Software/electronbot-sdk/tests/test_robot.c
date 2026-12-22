@@ -3,6 +3,8 @@
  * stays set between frames, a frame in flight while the next is prepared,
  * and robots that time out or go away (transports made here).
  */
+#include <math.h>
+
 #include "eb_internal.h"
 #include "eb_test.h"
 #include "eb_thread.h"
@@ -190,11 +192,14 @@ struct flaky {
 	int silent_reads;   /* after good_reads: this many time out, then fine */
 	int gone;           /* after good_reads (and the silence): disconnected */
 	int closed;
+	int overlay;        /* put these over bytes 25 to 27 of the status: */
+	uint8_t bytes[3];
 };
 
 static int flaky_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned int ms)
 {
 	struct flaky *f = ctx;
+	int r;
 
 	f->reads++;
 	if (f->reads > f->good_reads) {
@@ -207,7 +212,11 @@ static int flaky_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigne
 			return EB_ERR_DISCONNECTED;
 		}
 	}
-	return f->inner.read(f->inner.ctx, buf, size, got, ms);
+	r = f->inner.read(f->inner.ctx, buf, size, got, ms);
+	if (r == EB_OK && f->overlay) {
+		memcpy(buf + EB_EXTRA_MARK_AT, f->bytes, sizeof(f->bytes));
+	}
+	return r;
 }
 
 static int flaky_write(void *ctx, const uint8_t *data, size_t len, unsigned int ms)
@@ -256,6 +265,69 @@ static void test_a_robot_that_goes_away(void)
 	CHECK_EQ(eb_disconnect(bot), EB_ERR_NOT_CONNECTED);
 	eb_free(bot);
 	CHECK_EQ(f.closed, 1);
+}
+
+static void test_how_long_the_pose_is_held(void)
+{
+	const float joints[EB_JOINT_COUNT] = { 1, 2, 3, 4, 5, 6 };
+	const struct { float seconds; int byte; } cases[] = {
+		{ 0.0f, 0 }, { 0.001f, 1 }, { 0.1f, 1 }, { 1.0f, 10 }, { 2.55f, 26 }, { 25.5f, 255 },
+	};
+	unsigned char extra[EB_EXTRA_BYTES];
+	eb_robot *bot = eb_new();
+
+	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
+	eb_set_joints(bot, joints, 1);
+	eb_sync(bot);
+	eb_wait(bot);
+	eb_loopback_received(bot, NULL, extra);
+	CHECK(extra[EB_EXTRA_MARK_AT] == 0);          /* not asked for: as the original */
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		CHECK_EQ(eb_set_hold(bot, cases[i].seconds), EB_OK);
+		eb_set_joints(bot, joints, 1);        /* leaves it as it is */
+		eb_sync(bot);
+		eb_wait(bot);
+		eb_loopback_received(bot, NULL, extra);
+		CHECK_EQ(extra[EB_EXTRA_MARK_AT], EB_EXTRA_MARK);
+		CHECK_EQ(extra[EB_EXTRA_HOLD_AT], cases[i].byte);
+	}
+	CHECK_EQ(eb_set_hold(bot, -1.0f), EB_ERR_INVALID);
+	CHECK_EQ(eb_set_hold(bot, 26.0f), EB_ERR_INVALID);
+	CHECK_EQ(eb_set_hold(bot, NAN), EB_ERR_INVALID);
+	CHECK_EQ(eb_set_hold(NULL, 1.0f), EB_ERR_INVALID);
+	eb_free(bot);
+}
+
+static void test_what_the_robot_says_of_its_joints(void)
+{
+	struct flaky f = { 0 };
+	int blocked = -1, missing = -1, parked = -1;
+	eb_robot *bot = eb_new();
+
+	f.good_reads = 1000;
+	connect_flaky(bot, &f);
+	CHECK_EQ(eb_get_health(bot, &blocked, &missing, &parked), EB_ERR_NOT_SUPPORTED);
+	eb_sync(bot);
+	eb_wait(bot);
+	CHECK_EQ(eb_get_health(bot, &blocked, &missing, &parked), EB_OK);
+	CHECK(blocked == 0 && missing == 0 && parked == 0);
+
+	f.overlay = 1;
+	f.bytes[0] = EB_EXTRA_MARK;
+	f.bytes[1] = EB_STATUS_PARKED | 0x80 | 0x04;
+	f.bytes[2] = 0xC0 | 0x21;
+	eb_sync(bot);
+	eb_wait(bot);
+	CHECK_EQ(eb_get_health(bot, &blocked, &missing, &parked), EB_OK);
+	CHECK(blocked == 0x04 && missing == 0x21 && parked == 1);
+	CHECK_EQ(eb_get_health(bot, NULL, NULL, NULL), EB_OK);
+
+	f.bytes[0] = 0;                               /* the original firmware */
+	eb_sync(bot);
+	eb_wait(bot);
+	CHECK_EQ(eb_get_health(bot, &blocked, &missing, &parked), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_get_health(NULL, NULL, NULL, NULL), EB_ERR_INVALID);
+	eb_free(bot);
 }
 
 static void test_a_slow_robot_keeps_its_link(void)
@@ -358,7 +430,7 @@ static void test_words_for_every_result(void)
 		CHECK(strcmp(eb_strerror(r), "unknown error") != 0);
 	}
 	CHECK(strcmp(eb_strerror(-100), "unknown error") == 0);
-	CHECK(strcmp(eb_version(), "1.0.0") == 0);
+	CHECK(strcmp(eb_version(), EB_VERSION) == 0);
 }
 
 int main(void)
@@ -369,6 +441,8 @@ int main(void)
 	RUN(test_raw_extra_bytes);
 	RUN(test_the_next_image_waits_for_the_next_frame);
 	RUN(test_a_robot_that_goes_away);
+	RUN(test_how_long_the_pose_is_held);
+	RUN(test_what_the_robot_says_of_its_joints);
 	RUN(test_a_slow_robot_keeps_its_link);
 	RUN(test_calls_without_a_robot);
 	RUN(test_robot_addresses);

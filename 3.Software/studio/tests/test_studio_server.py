@@ -84,6 +84,7 @@ def test_the_pages_words():
     assert keys[0] == keys[1]
     html = (WEB / "index.html").read_text(encoding="utf-8")
     script = (WEB / "js/main.js").read_text(encoding="utf-8")
+    assert {f"{wrong}{suffix}" for wrong in ("blocked", "missing") for suffix in ("", "_help")} <= keys[0]
     asked = set(re.findall(r'data-i18n(?:-label|-placeholder)?="(\w+)"', html)) | set(re.findall(r"\bt\('(\w+)'", script))
     assert len(asked) > 40 and asked <= keys[0]
     assert set(LOOKS) <= keys[0]

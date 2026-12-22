@@ -6,3 +6,7 @@ common:
     - native_sim
 tests:
   electronbot.head.stream: {}
+  # The joints as in the original firmware: the set-points straight to the servos.
+  electronbot.head.stream.original:
+    extra_configs:
+      - CONFIG_EB_SAFETY=n

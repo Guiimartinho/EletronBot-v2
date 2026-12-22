@@ -22,6 +22,10 @@
 		zephyr,ccm = &ccm0;
 	};
 
+	aliases {
+		watchdog0 = &iwdg;
+	};
+
 	/* USB3300 PHY; its reset line is not wired to the MCU. */
 	otghs_ulpi_phy: otghs-ulpi-phy {
 		compatible = "usb-ulpi-phy";
@@ -51,6 +55,10 @@
 	ahb-prescaler = <1>;
 	apb1-prescaler = <4>;
 	apb2-prescaler = <2>;
+};
+
+&iwdg {
+	status = "okay";
 };
 
 /* Debug console. */

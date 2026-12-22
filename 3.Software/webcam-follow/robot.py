@@ -27,6 +27,7 @@ if SDK_PYTHON not in sys.path:
 import electronbot  # noqa: E402
 
 FACE_SIZE = electronbot.WIDTH
+HOLD = 2.0      # seconds the robot holds its pose if the app hangs, then it goes to rest
 
 
 class Robot:
@@ -43,7 +44,7 @@ class Robot:
         self.error = ""
 
     def connect(self) -> bool:
-        return self._try(self.bot.connect, self.where)
+        return self._try(self.bot.set_hold, HOLD) and self._try(self.bot.connect, self.where)
 
     def disconnect(self) -> None:
         """Wait for the last frame to go out, then close the USB device."""

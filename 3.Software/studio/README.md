@@ -53,7 +53,9 @@ Whatever asks for a movement, the engine sends the robot only positions that:
   ([clearance table](../../4.CAD-Model/STATUS.md#animation-verified)), so the arm opens before it goes up there
   and closes after it is down.
 
-When the Studio closes, the robot goes to the middle and its motors are turned off.
+When the Studio closes, the robot goes to the middle and its motors are turned off. If it
+crashes, [the firmware](../../2.Firmware/electronbot-zephyr/README.md#protecting-the-robot) does that a second later. A joint that meets something and gives
+way, or whose servo does not answer, says so next to its slider.
 
 ## API
 
@@ -79,7 +81,7 @@ curl -X POST http://127.0.0.1:8023/api/play -d '{"name": "wave"}'
 curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
 ```
 
-- `GET /api/state` has the joints, the expression, the move and the connection; `GET /api/face.png`,
+- `GET /api/state` has the joints (and what is wrong with them, in `trouble`), the expression, the move and the connection; `GET /api/face.png`,
   what is on the display; `GET /api/info`, the joints, the expressions and the moves there are.
 - `GET`, `PUT` and `DELETE /api/moves/NAME` read, save and delete a move.
 - The WebSocket at `/api/ws` sends the state and the display thirty times a second. It takes
