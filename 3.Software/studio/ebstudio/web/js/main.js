@@ -517,6 +517,9 @@ document.addEventListener('keydown', (event) => {
   } else if (event.key === 'Delete' || event.key === 'Backspace') removePose();
 });
 
+// The key came in a cookie: out of the address bar, and of the history.
+if (location.search) history.replaceState(null, '', '/');
+
 const wanted = localStorage.getItem('language') ?? (navigator.language.startsWith('pt') ? 'pt' : 'en');
 $('language').value = wanted;
 choose(wanted);

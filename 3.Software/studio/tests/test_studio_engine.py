@@ -349,6 +349,10 @@ def test_an_animation_keeps_its_time():
     picture = Picture(out.getvalue())
     shown = [tuple(picture.at(t)[120, 120]) for t in (0.0, 0.05, 0.15, 0.29, 0.35, 0.41, 0.75)]
     assert shown == [colors[i] for i in (0, 0, 1, 1, 2, 0, 2)]
+    long = io.BytesIO()
+    frames = [Image.new("L", (8, 8), i % 256) for i in range(400)]
+    frames[0].save(long, "GIF", save_all=True, append_images=frames[1:], duration=20)
+    assert len(Picture(long.getvalue()).frames) == 300          # and no more memory than that
 
 
 # -------------------------------------------------------------------- link

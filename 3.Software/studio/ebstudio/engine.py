@@ -29,7 +29,7 @@ log = logging.getLogger("ebstudio")
 FPS = 30
 RETRY = 2.0                 # seconds between tries to reach a robot that went away
 RECORD_SECONDS = 300.0
-PICTURE_FRAMES = 600
+PICTURE_FRAMES = 300            # 50 MB
 PICTURE_PIXELS = 40_000_000
 WHERE = re.compile(r"auto|usb|loopback|usb:[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}")
 
