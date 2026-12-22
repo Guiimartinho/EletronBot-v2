@@ -308,6 +308,46 @@ int eb_set_joints(eb_robot *bot, const float angles[EB_JOINT_COUNT], int enable)
 	return EB_OK;
 }
 
+int eb_set_hold(eb_robot *bot, float seconds)
+{
+	if (bot == NULL || !(seconds >= 0.0f && seconds <= 25.5f)) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	bot->extra[EB_EXTRA_MARK_AT] = EB_EXTRA_MARK;
+	/* A time too short for one step is the shortest one, not for ever. */
+	bot->extra[EB_EXTRA_HOLD_AT] = seconds > 0.0f && seconds < 0.1f ?
+				       1 : (uint8_t)(seconds * 10.0f + 0.5f);
+	eb_mutex_unlock(&bot->lock);
+	return EB_OK;
+}
+
+int eb_get_health(eb_robot *bot, int *blocked, int *missing, int *parked)
+{
+	int r = EB_ERR_NOT_SUPPORTED;
+
+	if (bot == NULL) {
+		return EB_ERR_INVALID;
+	}
+	eb_mutex_lock(&bot->lock);
+	if (bot->status[EB_EXTRA_MARK_AT] == EB_EXTRA_MARK) {
+		uint8_t flags = bot->status[EB_STATUS_FLAGS_AT];
+
+		if (blocked != NULL) {
+			*blocked = flags & EB_STATUS_JOINTS;
+		}
+		if (missing != NULL) {
+			*missing = bot->status[EB_STATUS_MISSING_AT] & EB_STATUS_JOINTS;
+		}
+		if (parked != NULL) {
+			*parked = (flags & EB_STATUS_PARKED) != 0;
+		}
+		r = EB_OK;
+	}
+	eb_mutex_unlock(&bot->lock);
+	return r;
+}
+
 int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len)
 {
 	if (bot == NULL || (data == NULL && len > 0) || len > EB_EXTRA_BYTES) {

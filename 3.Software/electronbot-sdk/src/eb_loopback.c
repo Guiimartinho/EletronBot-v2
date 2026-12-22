@@ -46,6 +46,7 @@ static int lb_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned i
 	}
 	eb_mutex_lock(&lb->lock);
 	eb_extra_pack(status, lb->measured, 0);
+	status[EB_EXTRA_MARK_AT] = EB_EXTRA_MARK;   /* all the joints are fine */
 	/* Read twice with no chunk between: the firmware offers a fresh status
 	 * once the host has been quiet a while; this robot does at once. */
 	lb->expect = EXPECT_BODY;

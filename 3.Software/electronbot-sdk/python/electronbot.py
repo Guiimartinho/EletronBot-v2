@@ -126,6 +126,8 @@ def _declare(lib):
         "eb_last_error": ([p], ctypes.c_char_p),
         "eb_set_image": ([p, ctypes.c_char_p], i),
         "eb_set_joints": ([p, ctypes.POINTER(f), i], i),
+        "eb_set_hold": ([p, f], i),
+        "eb_get_health": ([p] + 3 * [ctypes.POINTER(i)], i),
         "eb_set_extra": ([p, ctypes.c_char_p, ctypes.c_size_t], i),
         "eb_sync": ([p], i),
         "eb_wait": ([p], i),
@@ -135,7 +137,11 @@ def _declare(lib):
         "eb_loopback_received": ([p, ctypes.c_char_p, ctypes.c_char_p], i),
     }
     for name, (args, result) in functions.items():
-        fn = getattr(lib, name)
+        try:
+            fn = getattr(lib, name)
+        except AttributeError:
+            raise RuntimeError(f"the ElectronBot SDK library has no {name}: it is older than "
+                               f"electronbot.py; build it again in {SDK_DIR}") from None
         fn.argtypes = args
         fn.restype = result
 
@@ -221,6 +227,12 @@ class Robot:
         self._check(self._lib.eb_set_joints(self._handle(), (ctypes.c_float * JOINTS)(*angles),
                                             1 if enable else 0))
 
+    def set_hold(self, seconds):
+        """How long the robot holds its pose if this program ends or hangs: up to 25.5
+        seconds, 0 for ever. Then it goes to rest, until the next frame. (Not with the
+        original firmware, which always holds it.)"""
+        self._check(self._lib.eb_set_hold(self._handle(), float(seconds)))
+
     def set_extra(self, data):
         """Raw bytes for the start of the 32-byte block sent with each frame."""
         raw = bytes(data)
@@ -242,6 +254,19 @@ class Robot:
         out = (ctypes.c_float * JOINTS)()
         self._check(self._lib.eb_get_joints(self._handle(), out))
         return list(out)
+
+    def health(self):
+        """What is wrong with the joints, as of the last frame: {"blocked": [...], "missing":
+        [...], "parked": bool}, with joint numbers from 1 to 6. Blocked: something is in the
+        way. Missing: its servo does not answer. None if the robot does not say: before the
+        first frame, and with the original firmware."""
+        blocked, missing, parked = (ctypes.c_int() for _ in range(3))
+        result = self._lib.eb_get_health(self._handle(), blocked, missing, parked)
+        if result == ERR_NOT_SUPPORTED:
+            return None
+        self._check(result)
+        numbers = [[j + 1 for j in range(JOINTS) if bits.value >> j & 1] for bits in (blocked, missing)]
+        return {"blocked": numbers[0], "missing": numbers[1], "parked": bool(parked.value)}
 
     def extra(self):
         """The robot's last 32-byte status block, raw."""

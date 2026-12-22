@@ -69,6 +69,31 @@ static void print_joints(eb_robot *bot)
 	       j[0], j[1], j[2], j[3], j[4], j[5]);
 }
 
+static void print_bits(const char *what, int bits)
+{
+	if (bits == 0) {
+		return;
+	}
+	printf("%s:", what);
+	for (int j = 0; j < EB_JOINT_COUNT; j++) {
+		if (bits & (1 << j)) {
+			printf(" j%d", j + 1);
+		}
+	}
+	printf("\n");
+}
+
+static void print_health(eb_robot *bot)
+{
+	int blocked, missing;
+
+	/* The original firmware says nothing of this. */
+	if (eb_get_health(bot, &blocked, &missing, NULL) == EB_OK) {
+		print_bits("servos that do not answer", missing);
+		print_bits("blocked joints", blocked);
+	}
+}
+
 static int run_check(eb_robot *bot, int enable)
 {
 	const float zero[EB_JOINT_COUNT] = { 0 };
@@ -87,6 +112,7 @@ static int run_check(eb_robot *bot, int enable)
 	}
 	printf("ok: one frame sent, the robot answered\n");
 	print_joints(bot);
+	print_health(bot);
 	return 0;
 }
 
@@ -118,6 +144,7 @@ static int run_pattern(eb_robot *bot, int frames, int enable)
 	}
 	printf("\n");
 	print_joints(bot);
+	print_health(bot);
 	return 0;
 }
 
