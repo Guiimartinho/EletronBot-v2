@@ -5,6 +5,8 @@
 #
 # Stages, in order (default: all of them):
 #   workspace  Zephyr workspace in /work/ws from 2.Firmware/electronbot-zephyr/west.yml
+#   sdk        the host SDK: Linux build with its tests and coverage, and the
+#              Windows DLL cross-compiled with MinGW-w64
 #   python     pytest over the Python code and the reference tests, with coverage
 #   webcam     the webcam-follow app driving its emulated robot (log and animation)
 #   zephyr     Twister on native_sim (emulated LCD, servos, USB host), with coverage
@@ -24,8 +26,9 @@ HEAD_APP=$REPO/2.Firmware/electronbot-zephyr
 SERVO_APP=$REPO/2.Firmware/servodrive-zephyr
 SERVO_BOARD=${SERVO_BOARD:-nucleo_g431rb}
 WEBCAM_APP=$REPO/3.Software/webcam-follow
+SDK=$REPO/3.Software/electronbot-sdk
 
-ALL=(workspace python webcam zephyr builds renode report)
+ALL=(workspace sdk python webcam zephyr builds renode report)
 STAGES=("$@")
 [ ${#STAGES[@]} -eq 0 ] && STAGES=("${ALL[@]}")
 
@@ -33,6 +36,8 @@ mkdir -p "$REPORTS/status" "$REPORTS/logs" "$WORK"
 export COVERAGE_FILE=$WORK/.coverage
 # Where the webcam app and its tests find the YuNet model (see fetch_models).
 export WEBCAM_FOLLOW_MODELS=$WORK/models
+# The SDK library the Python code loads: the sdk stage's Linux build.
+export ELECTRONBOT_SDK=$WORK/sdk/linux
 
 # The webcam app's face-detection model, downloaded once (pinned and
 # checksummed). Without it the YuNet tests are skipped and the app uses Haar.
@@ -54,6 +59,31 @@ stage_workspace() {
 		west update --narrow -o=--depth=1 || return 1
 	fi
 	west list -f "{name} {revision}"
+}
+
+stage_sdk() {
+	local out=$REPORTS/sdk linux=$WORK/sdk/linux win=$WORK/sdk/win64 rc=0
+	rm -rf "$out" "$linux" && mkdir -p "$out/windows-x64"
+	# Linux, built afresh with coverage: the C tests and the tool against the
+	# emulated robot. The Python stage loads this build too.
+	cmake -S "$SDK" -B "$linux" -G Ninja -DEB_COVERAGE=ON &&
+		cmake --build "$linux" &&
+		ctest --test-dir "$linux" --output-on-failure --output-junit "$out/junit.xml" || rc=1
+	lcov --quiet --capture --directory "$linux" --output-file "$out/all.info" 2>/dev/null &&
+		lcov --quiet --extract "$out/all.info" "$SDK/src/*" --output-file "$out/sdk.info" &&
+		genhtml --quiet --prefix "$REPO" --title "ElectronBot SDK" "$out/sdk.info" \
+			--output-directory "$out/coverage" &&
+		lcov --summary "$out/sdk.info" 2>&1 | tee "$out/summary.txt"
+	rm -f "$out/all.info"
+	# Windows x64, cross-compiled: the DLL and the tool, to download. libusb is
+	# built in, from its pinned source (downloaded once into the build folder).
+	cmake -S "$SDK" -B "$win" -G Ninja --toolchain "$SDK/cmake/mingw-w64-x86_64.cmake" \
+		-DEB_BUILD_TESTS=OFF &&
+		cmake --build "$win" &&
+		cp "$win/electronbot.dll" "$win/electronbot-cli.exe" "$out/windows-x64/" &&
+		(cd "$out/windows-x64" && sha256sum electronbot.dll electronbot-cli.exe > SHA256SUMS) || rc=1
+	x86_64-w64-mingw32-objdump -p "$win/electronbot.dll" | grep "DLL Name" | tee "$out/windows-x64/imports.txt"
+	return $rc
 }
 
 stage_python() {
