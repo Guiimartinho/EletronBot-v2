@@ -1,0 +1,153 @@
+/*
+ * ElectronBot host SDK: the robot's display and joints over USB, from
+ * Windows, Linux or macOS (libusb-1.0). A plain C interface, so any
+ * language can call it: C and C++, Python (ctypes), C#, AutoHotkey...
+ *
+ * One eb_sync() sends one frame: a 240x240 RGB image for the round display
+ * and the six joint set-points. The robot answers with the six measured
+ * joint angles. eb_sync() returns at once and the frame goes out from a
+ * background thread; the next eb_sync() waits for it.
+ *
+ * The image and the set-points stay as they were set until they are set
+ * again: a face set once shows in every frame. (The original SDK swapped
+ * two buffers at every Sync(), so an image set once alternated with black.)
+ *
+ * The wire protocol is the original one, byte for byte, so this SDK also
+ * drives a robot that still runs the original firmware.
+ *
+ *     eb_robot *bot = eb_new();
+ *     if (eb_connect(bot, NULL) != EB_OK)
+ *         printf("%s\n", eb_last_error(bot));
+ *     eb_set_image(bot, rgb);                  // 240*240*3 bytes, RGB
+ *     eb_set_joints(bot, angles, 1);           // degrees, motors on
+ *     eb_sync(bot);
+ *     eb_get_joints(bot, measured);            // after the frame went out
+ *     eb_free(bot);                            // waits, then disconnects
+ */
+#ifndef ELECTRONBOT_H_
+#define ELECTRONBOT_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if defined(_WIN32) && !defined(EB_STATIC)
+#  if defined(EB_BUILDING_DLL)
+#    define EB_API __declspec(dllexport)
+#  else
+#    define EB_API __declspec(dllimport)
+#  endif
+#elif defined(__GNUC__) && !defined(EB_STATIC)
+#  define EB_API __attribute__((visibility("default")))
+#else
+#  define EB_API
+#endif
+
+/* The display: 240 x 240 pixels, 3 bytes each (R, G, B), row by row. */
+#define EB_LCD_WIDTH    240
+#define EB_LCD_HEIGHT   240
+#define EB_FRAME_BYTES  (EB_LCD_WIDTH * EB_LCD_HEIGHT * 3)
+
+/* Joints, in degrees: j1 head pitch, j2 left arm open, j3 right arm lift,
+ * j4 right arm open, j5 left arm lift, j6 body yaw. */
+#define EB_JOINT_COUNT  6
+
+/* The 32-byte block that rides with every frame (both ways). */
+#define EB_EXTRA_BYTES  32
+
+/* The robot's USB identity (the original firmware's too). */
+#define EB_USB_VID      0x1001
+#define EB_USB_PID      0x8023
+
+enum eb_result {
+	EB_OK = 0,
+	EB_ERR_INVALID = -1,        /* a bad argument */
+	EB_ERR_NO_MEMORY = -2,
+	EB_ERR_NOT_FOUND = -3,      /* no robot on USB */
+	EB_ERR_ACCESS = -4,         /* found, but not allowed to open it (Linux: udev rule) */
+	EB_ERR_BUSY = -5,           /* another program has it open */
+	EB_ERR_DRIVER = -6,         /* found, but its driver is not usable (Windows: not WinUSB) */
+	EB_ERR_TIMEOUT = -7,        /* the robot stopped answering */
+	EB_ERR_IO = -8,             /* a transfer failed or the robot answered out of turn */
+	EB_ERR_DISCONNECTED = -9,   /* the robot went away */
+	EB_ERR_NOT_CONNECTED = -10, /* no eb_connect(), or the robot went away earlier */
+	EB_ERR_NOT_SUPPORTED = -11, /* this build has no such transport */
+};
+
+typedef struct eb_robot eb_robot;
+
+/* The SDK's version, as "MAJOR.MINOR.PATCH". */
+EB_API const char *eb_version(void);
+
+/* A short English description of a result code. */
+EB_API const char *eb_strerror(int result);
+
+/* A robot handle, not connected yet; NULL if out of memory. */
+EB_API eb_robot *eb_new(void);
+
+/* Wait for the frame in flight, disconnect and free the handle. */
+EB_API void eb_free(eb_robot *bot);
+
+/*
+ * Open the robot. `where` says which one:
+ *   NULL or ""     $ELECTRONBOT_ROBOT if it is set, else "usb"
+ *   "usb"          the first robot on USB (VID 0x1001, PID 0x8023)
+ *   "usb:VVVV:PPPP" the first USB device with this VID and PID (hex)
+ *   "loopback"     a robot emulated inside this process: no hardware
+ * On failure, eb_last_error() says what to do about it.
+ */
+EB_API int eb_connect(eb_robot *bot, const char *where);
+
+/* Wait for the frame in flight and close the robot. EB_ERR_NOT_CONNECTED
+ * if nothing was open. */
+EB_API int eb_disconnect(eb_robot *bot);
+
+/* 1 while the robot is open and answering, else 0. */
+EB_API int eb_is_connected(const eb_robot *bot);
+
+/* What the last failed eb_connect() or frame found out, in words; "" if
+ * nothing failed. Valid until the next call on this handle. */
+EB_API const char *eb_last_error(const eb_robot *bot);
+
+/* The image for the next frames: EB_FRAME_BYTES bytes, RGB, row by row.
+ * The SDK copies it before returning. */
+EB_API int eb_set_image(eb_robot *bot, const uint8_t *rgb);
+
+/* The joint set-points for the next frames, in degrees; `enable` switches
+ * the servo motors on (non-zero) or off. */
+EB_API int eb_set_joints(eb_robot *bot, const float angles[EB_JOINT_COUNT], int enable);
+
+/* Raw access to the 32-byte block sent with the frames: copies `len`
+ * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24. */
+EB_API int eb_set_extra(eb_robot *bot, const uint8_t *data, size_t len);
+
+/* Send the image, set-points and extra block, as they are now, as the
+ * next frame. Waits for the frame before it to go out, then returns at
+ * once. Returns the error of the frame before if that one failed. */
+EB_API int eb_sync(eb_robot *bot);
+
+/* Wait for the frame in flight; its result. */
+EB_API int eb_wait(eb_robot *bot);
+
+/* The measured joint angles, in degrees, as of the last frame sent; zeros
+ * before the first. */
+EB_API int eb_get_joints(eb_robot *bot, float angles[EB_JOINT_COUNT]);
+
+/* The robot's last 32-byte status block, raw (bytes 1 to 24: the joints). */
+EB_API int eb_get_extra(eb_robot *bot, uint8_t out[EB_EXTRA_BYTES]);
+
+/* Frames sent since eb_connect(). */
+EB_API uint32_t eb_frames(const eb_robot *bot);
+
+/* "loopback" only: the last whole frame and extra block the emulated robot
+ * received (either pointer may be NULL). EB_ERR_INVALID for other robots. */
+EB_API int eb_loopback_received(eb_robot *bot, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES]);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ELECTRONBOT_H_ */

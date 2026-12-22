@@ -1,0 +1,95 @@
+/*
+ * The ElectronBot wire protocol, host side: how one frame goes to the robot.
+ *
+ * Plain C with no OS calls. The firmware's tests run this same code as their
+ * USB host (2.Firmware/electronbot-zephyr/tests/stream), so the SDK and the
+ * firmware are checked against each other.
+ *
+ * A frame is 240 x 240 x 3 = 172800 bytes, sent in 4 chunks of 60 rows
+ * (43200 bytes). For each chunk the host:
+ *   1. reads 32 status bytes on the bulk IN endpoint (0x81): the robot is
+ *      ready for the chunk, and the bytes carry the measured joint angles;
+ *   2. writes the chunk's first 43008 bytes (84 x 512) on bulk OUT (0x01);
+ *   3. writes a 224-byte tail: the chunk's last 192 bytes, then the 32-byte
+ *      extra block (enable flag and joint set-points).
+ * The tail ends its transfer with a short packet, which is how the robot
+ * finds the end of each chunk.
+ *
+ * The 32-byte blocks (status and extra): byte 0 is the enable flag (0 in
+ * the status), bytes 1 to 24 six little-endian float32 joint angles in
+ * degrees, bytes 25 to 31 unused.
+ */
+#ifndef EB_PROTOCOL_H_
+#define EB_PROTOCOL_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "electronbot.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EB_EP_OUT             0x01
+#define EB_EP_IN              0x81
+
+#define EB_CHUNKS             4
+#define EB_CHUNK_IMAGE_BYTES  (EB_FRAME_BYTES / EB_CHUNKS)  /* 43200 */
+#define EB_CHUNK_BODY_BYTES   (84 * 512)                    /* 43008 */
+#define EB_TAIL_IMAGE_BYTES   (EB_CHUNK_IMAGE_BYTES - EB_CHUNK_BODY_BYTES) /* 192 */
+#define EB_TAIL_BYTES         (EB_TAIL_IMAGE_BYTES + EB_EXTRA_BYTES)       /* 224 */
+#define EB_STATUS_BYTES       32
+
+/* A status read asks for a whole high-speed packet, so a longer packet
+ * cannot overflow the buffer; the robot sends 32 bytes. */
+#define EB_STATUS_READ_BYTES  512
+
+/*
+ * How the protocol reaches the robot. Each call returns EB_OK or an
+ * EB_ERR_* code; EB_ERR_TIMEOUT when nothing came within `timeout_ms`.
+ *   read   one bulk IN transfer on 0x81 of at most `size` bytes; `got` is
+ *          how many arrived
+ *   write  one bulk OUT transfer on 0x01 of all `len` bytes
+ *   close  release the robot; `ctx` is not used after
+ */
+struct eb_transport {
+	const char *name;
+	int (*read)(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned int timeout_ms);
+	int (*write)(void *ctx, const uint8_t *data, size_t len, unsigned int timeout_ms);
+	void (*close)(void *ctx);
+	void *ctx;
+};
+
+struct eb_timing {
+	unsigned int status_timeout_ms;  /* one status read */
+	unsigned int status_attempts;    /* reads before giving up on a status */
+	unsigned int write_timeout_ms;   /* one write */
+};
+
+/* The original SDK read the status with 100 ms timeouts, forever; here it
+ * gives up after 2 s, so a robot that went quiet does not hang the program. */
+#define EB_TIMING_DEFAULT { 100, 20, 1000 }
+
+/* Send chunk `chunk` (0 to 3) of `frame` with `extra`. `status` gets the
+ * status block read before it. */
+int eb_protocol_send_chunk(const struct eb_transport *t, const uint8_t *frame, int chunk,
+			   const uint8_t extra[EB_EXTRA_BYTES], uint8_t status[EB_STATUS_BYTES],
+			   const struct eb_timing *timing);
+
+/* Send a whole frame; `status` gets the last of its four status blocks. */
+int eb_protocol_send_frame(const struct eb_transport *t, const uint8_t *frame,
+			   const uint8_t extra[EB_EXTRA_BYTES], uint8_t status[EB_STATUS_BYTES],
+			   const struct eb_timing *timing);
+
+/* Write the enable flag and six angles to an extra block (bytes 0 to 24). */
+void eb_extra_pack(uint8_t extra[EB_EXTRA_BYTES], const float joints[EB_JOINT_COUNT], int enable);
+
+/* The six angles of a status or extra block. */
+void eb_extra_unpack(const uint8_t block[EB_EXTRA_BYTES], float joints[EB_JOINT_COUNT]);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* EB_PROTOCOL_H_ */
