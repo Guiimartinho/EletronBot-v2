@@ -4,6 +4,12 @@
 
 <i>A downstream continuation of <a href="https://github.com/peng-zhihui/ElectronBot">peng-zhihui/ElectronBot</a> — a WALL-E/EVE-style 6-DOF mini desktop robot with a round LCD face, an onboard camera, and USB control.</i>
 
+<br>
+
+<img src="4.CAD-Model/animation/electronbot.gif" width="480" alt="The robot comes apart, is assembled part by part with its boards, then moves its six joints">
+
+<i>The assembly and the movements, from the author's CAD model and this fork's KiCad boards (<a href="4.CAD-Model/README.md#animation">how it is made</a>, <a href="4.CAD-Model/animation/electronbot.mp4">video</a>)</i>
+
 </div>
 
 ---
@@ -25,13 +31,13 @@ The robot is intentionally "thin": all rendering and motion planning happen on a
 
 | Folder | What it is | Verified now |
 |---|---|---|
-| [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five Altium boards of `legacy/1.Hardware` converted to KiCad 10 (schematic, PCB, libraries), with the conversion tools | Netlists match the Altium schematics 1:1 |
+| [`1.Hardware/kicad/`](1.Hardware/kicad/) | The five Altium boards of `legacy/1.Hardware` converted to KiCad 10 (schematic, PCB, libraries), with the conversion tools, and [in 3D](1.Hardware/kicad/README.md#in-3d) | Netlists match the Altium schematics 1:1; no unrouted net; every part has its 3D model |
 | [`1.Hardware/servodrive-v2/`](1.Hardware/servodrive-v2/) | Feasibility study and MCU choice for an RTOS-capable joint board | n/a |
 | [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | Phase 2: the head firmware (STM32F405) ported to Zephyr; programs for the original robot keep working, and Windows installs its driver (WinUSB) by itself | Builds; 15 tests against an emulated LCD, servos and USB host; boots on Renode; not flashed yet |
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Phase 3: reference servo firmware on Zephyr (`nucleo_g431rb`; the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware; not on a real board yet |
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The host SDK: a C library on libusb-1.0 and a Python binding that drive the robot from Windows, Linux and macOS, with an emulated robot and the original SDK's `AHK_*` calls | Builds with Visual Studio, MinGW-w64 and GCC, and its tests pass, on Windows 10 and Linux; not run on the robot yet |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | Phase 1: face-tracking virtual webcam (Python, drives the robot through the host SDK), with an emulator of the robot | 114 tests and a closed-loop run against the emulator, on Windows 10 and Linux; not run on the robot yet |
-| [`4.CAD-Model/`](4.CAD-Model/) | 3D-print kit: the printed parts as binary STL with English names, quantities, and the other parts to buy | 28 tests pass |
+| [`4.CAD-Model/`](4.CAD-Model/) | The [animation](4.CAD-Model/README.md#animation) of the assembly and of the six joints, and the 3D-print kit: the printed parts as binary STL with English names, quantities, and the other parts to buy | The joints' ranges, axes and mechanism in the animation match the firmware and the CAD model; every part of the kit is closed and printable |
 | [`5.Docs/`](5.Docs/) | This fork's analysis, roadmap, and plans (see [Documentation](#documentation)) | — |
 | [`6.Tests/bring-up/`](6.Tests/bring-up/) | Phase 0: setting the robot up from Windows 10/11 or Linux (firmware, driver or udev rule, servo calibration), and `check_robot.py`, which checks the link | The check passes against the emulated robot on Windows 10 and Linux; the steps on the robot wait for the hardware |
 | [`6.Tests/ci/`](6.Tests/ci/) | The CI: builds, tests, coverage and emulation of all of the above, in one Docker container that publishes an HTML report | Every stage passes |
@@ -45,7 +51,7 @@ Everything that can be checked without the robot runs in the CI, [`6.Tests/ci/`]
 | Stage | What runs | Last result |
 |---|---|---|
 | `sdk` | The host SDK built for Linux with coverage and tested (`ctest`), then cross-compiled for Windows x64 | 5 test programs pass; 77% line coverage |
-| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 171 tests pass; 96% line coverage |
+| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 193 tests pass; 96% line coverage |
 | `webcam` | The webcam app driving its emulated robot through a 14 s visit | The face is found in all 345 frames in which the person is in view, and never while they are away |
 | `zephyr` | Twister on `native_sim`: the firmware against an emulated LCD, servos and USB host | 26 tests pass; 89% line coverage of the firmware sources |
 | `builds` | The firmware for the real boards | Head: 114 KB of flash; servo: 55 KB |
