@@ -742,6 +742,16 @@ struct eb_transport *eb_robot_transport(eb_robot *bot)
 	return &bot->t;
 }
 
+int eb_robot_waiting(eb_robot *bot)
+{
+	int n;
+
+	eb_mutex_lock(&bot->lock);
+	n = bot->syncs;
+	eb_mutex_unlock(&bot->lock);
+	return n;
+}
+
 uint8_t *eb_compat_rx_block(eb_robot *bot)
 {
 	eb_mutex_lock(&bot->lock);

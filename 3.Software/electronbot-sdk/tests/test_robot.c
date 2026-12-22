@@ -652,9 +652,24 @@ static void test_older_firmware_is_not_asked(void)
 	eb_free(bot);
 }
 
+static void rest_ms(unsigned int ms)
+{
+	eb_mutex lock;
+	eb_cond never;
+
+	eb_mutex_init(&lock);
+	eb_cond_init(&never);
+	eb_mutex_lock(&lock);
+	eb_cond_wait_ms(&never, &lock, ms);
+	eb_mutex_unlock(&lock);
+	eb_cond_destroy(&never);
+	eb_mutex_destroy(&lock);
+}
+
 /* The emulated robot, with a log of what it gets: 'f' a frame, 'm' a message. */
 struct order {
 	struct eb_transport inner;
+	eb_robot *bot;          /* a message takes until a thread waits to send this one a frame */
 	char log[4096];
 	int n;
 };
@@ -673,6 +688,9 @@ static int order_write(void *ctx, const uint8_t *data, size_t len, unsigned int 
 
 	if ((message || len == EB_CHUNK_BODY_BYTES) && o->n < (int)sizeof(o->log) - 1) {
 		o->log[o->n++] = message ? 'm' : 'f';
+	}
+	for (int ms = 0; message && o->bot != NULL && eb_robot_waiting(o->bot) == 0 && ms < 10000; ms++) {
+		rest_ms(1);
 	}
 	return o->inner.write(o->inner.ctx, data, len, ms);
 }
@@ -701,41 +719,39 @@ static EB_THREAD_FN(streams)
 /* Frames and a long file, both as fast as they can go: they take turns. */
 static void test_frames_and_messages_take_turns(void)
 {
-	static unsigned char large[3 * 1024 * 1024];
+	static unsigned char large[1024 * 1024];
 	static struct order order;
 	struct eb_transport t = { "order", order_read, order_write, order_close, &order, EB_RELEASE_MESSAGES };
 	eb_robot *bot = eb_new();
 	eb_thread thread;
 	char error[100];
-	int messages = 0, together = 0;
+	int messages = 0;
 
 	CHECK_EQ(eb_loopback_open(&order.inner, error, sizeof(error)), EB_OK);
+	order.bot = bot;
 	CHECK_EQ(eb_connect_transport(bot, &t, NULL), EB_OK);
 	memcpy(large, "EBC1", 4);
 	streaming = 1;
 	CHECK_EQ(eb_thread_start(&thread, streams, bot), 0);
 	CHECK_EQ(eb_send_clip(bot, "wave.ebc", large, sizeof(large)), EB_OK);
+	order.bot = NULL;
 	streaming = 0;
 	eb_thread_join(thread);
 	CHECK_EQ(eb_wait(bot), EB_OK);
 	CHECK_EQ(eb_list_clips(bot, NULL, 0), 1);
 
-	for (int i = 0; i < order.n; i++) {
-		messages += order.log[i] == 'm';
-		together += i > 0 && order.log[i] == 'm' && order.log[i - 1] == 'm';
-	}
-	CHECK_EQ(messages, 77 + 1);     /* the pieces, and the list */
-	/* Never one in the middle of a frame, and hardly ever two in a row: only while the
-	 * other thread was not back yet. */
+	/* Never a message in the middle of a frame, nor two in a row: there was a frame to send. */
 	for (int i = 0, f = 0; i < order.n; i++) {
 		if (order.log[i] == 'm') {
 			CHECK_EQ(f % 4, 0);
+			CHECK(i == 0 || order.log[i - 1] == 'f');
+			messages++;
 		} else {
 			f++;
 		}
 	}
-	CHECK(together < messages / 2);
-	CHECK(eb_frames(bot) >= 20);
+	CHECK_EQ(messages, 26 + 1);     /* the pieces, and the list */
+	CHECK(eb_frames(bot) >= 26);
 	eb_free(bot);
 }
 

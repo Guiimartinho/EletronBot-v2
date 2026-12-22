@@ -38,6 +38,9 @@ int eb_connect_transport(eb_robot *bot, const struct eb_transport *t,
 /* The transport of a robot that is open. */
 struct eb_transport *eb_robot_transport(eb_robot *bot);
 
+/* How many threads wait for their turn to send a frame. */
+int eb_robot_waiting(eb_robot *bot);
+
 /* The status block AHK_GetExtraData() returns a pointer to. */
 uint8_t *eb_compat_rx_block(eb_robot *bot);
 
