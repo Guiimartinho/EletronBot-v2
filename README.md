@@ -49,7 +49,7 @@ These people contributed to the original, and their work is in it too:
 | **Servo firmware** | For the STM32F042, in HAL and LL versions | The original stays; a Zephyr version is a reference for a larger chip |
 | **Boards** | Altium Designer, and Gerber files | Also in KiCad 10, which is free: the same connections and routing, [3D images](1.Hardware/kicad/README.md#in-3d), STEP and GLB |
 | **Mechanics** | The CAD model (STEP and Fusion 360) | Also 17 parts ready to print, with the list of what to buy, and the animation above |
-| **Animation studio** | Electron Studio, on Unity | Not changed: it is in `legacy/` |
+| **Animation studio** | Electron Studio, on Unity | [ElectronBot Studio](3.Software/studio/), in the browser: the robot in 3D, 17 expressions, moves to play, make and record, and an API for other programs |
 | **Tests** | A display test, run by hand on the robot | 193 Python tests, 26 firmware tests on emulated hardware and 5 test programs for the PC library, run in one Docker container that publishes a report |
 | **Guides** | README in Chinese and English | Setup and calibration on Windows and Linux, architecture, USB protocol, and the status of each part |
 
@@ -57,7 +57,17 @@ These people contributed to the original, and their work is in it too:
 
 ## Try it
 
-**Without the robot**, on Windows or Linux: the webcam app follows a person in an emulated room.
+**Without the robot**, on Windows or Linux. The [Studio](3.Software/studio/): an emulated robot in 3D, in your browser, to move and to animate.
+
+![ElectronBot Studio: taking the robot by an arm, changing its face, playing a move and seeing the mechanism inside](3.Software/studio/studio.webp)
+
+```bash
+cd 3.Software/studio
+pip install -r requirements.txt
+python studio.py
+```
+
+The webcam app, which follows a person in an emulated room:
 
 ```bash
 cd 3.Software/webcam-follow
@@ -79,6 +89,7 @@ python main.py --sim --preview --no-vcam
 | [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | The head firmware (STM32F405) on Zephyr. Programs for the original robot keep working | Builds; 15 tests against an emulated display, servos and USB host; boots on Renode |
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | A servo firmware on Zephyr, for the `nucleo_g431rb` (the board's STM32F042 is too small for Zephyr) | Builds; 11 tests in a closed loop on emulated hardware |
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The PC library: C on libusb-1.0, a Python binding, a command-line tool, and an emulated robot | Builds with Visual Studio, MinGW-w64 and GCC, and passes its tests, on Windows 10 and Linux |
+| [`3.Software/studio/`](3.Software/studio/) | The Studio: the robot in 3D in the browser, its expressions and moves, and an API for other programs | 74 tests, with the emulated robot, on Windows 10 and Linux; the page used in Chrome |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | The webcam that follows your face, with an emulator of the robot | 114 tests and a full run against the emulator, on Windows 10 and Linux |
 | [`4.CAD-Model/`](4.CAD-Model/) | The [animation](4.CAD-Model/README.md#animation), and the kit of printed parts (STL, named in English) | The movements match the firmware's ranges and the CAD model; every part of the kit is closed and printable |
 | [`5.Docs/`](5.Docs/) | Analysis of the original, roadmap and plans | n/a |

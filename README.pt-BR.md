@@ -49,7 +49,7 @@ Estas pessoas contribuíram com o original, e o trabalho delas também está nel
 | **Firmware dos servos** | Para o STM32F042, em versões HAL e LL | O original continua valendo; há uma versão em Zephyr como referência para um chip maior |
 | **Placas** | Altium Designer e arquivos Gerber | Também em KiCad 10, que é gratuito: as mesmas ligações e trilhas, [imagens em 3D](1.Hardware/kicad/README.md#in-3d), STEP e GLB |
 | **Mecânica** | O modelo CAD (STEP e Fusion 360) | Também 17 peças prontas para imprimir, com a lista do que comprar, e a animação acima |
-| **Estúdio de animação** | Electron Studio, em Unity | Não mudou: está em `legacy/` |
+| **Estúdio de animação** | Electron Studio, em Unity | [ElectronBot Studio](3.Software/studio/), no navegador: o robô em 3D, 17 expressões, movimentos para tocar, criar e gravar, e uma API para outros programas |
 | **Testes** | Um teste do visor, feito à mão com o robô | 193 testes em Python, 26 testes de firmware em hardware emulado e 5 programas de teste da biblioteca, rodando num único contêiner Docker que publica um relatório |
 | **Guias** | README em chinês e em inglês | Instalação e calibração no Windows e no Linux, arquitetura, protocolo USB e a situação de cada parte |
 
@@ -57,7 +57,17 @@ Estas pessoas contribuíram com o original, e o trabalho delas também está nel
 
 ## Experimente
 
-**Sem o robô**, no Windows ou no Linux: o programa da webcam segue uma pessoa numa sala emulada.
+**Sem o robô**, no Windows ou no Linux. O [Studio](3.Software/studio/): um robô emulado em 3D, no navegador, para mover e animar.
+
+![ElectronBot Studio: pegando o robô pelo braço, mudando a expressão, tocando um movimento e vendo o mecanismo por dentro](3.Software/studio/studio.webp)
+
+```bash
+cd 3.Software/studio
+pip install -r requirements.txt
+python studio.py
+```
+
+O programa da webcam, que segue uma pessoa numa sala emulada:
 
 ```bash
 cd 3.Software/webcam-follow
@@ -79,6 +89,7 @@ python main.py --sim --preview --no-vcam
 | [`2.Firmware/electronbot-zephyr/`](2.Firmware/electronbot-zephyr/) | O firmware da cabeça (STM32F405) em Zephyr. Os programas feitos para o robô original continuam funcionando | Compila; 15 testes com visor, servos e PC emulados; inicia no Renode |
 | [`2.Firmware/servodrive-zephyr/`](2.Firmware/servodrive-zephyr/) | Um firmware de servo em Zephyr, para a `nucleo_g431rb` (o STM32F042 da placa é pequeno demais para o Zephyr) | Compila; 11 testes em malha fechada em hardware emulado |
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | A biblioteca para PC: C sobre a libusb-1.0, versão para Python, ferramenta de linha de comando e um robô emulado | Compila com Visual Studio, MinGW-w64 e GCC e passa nos testes, no Windows 10 e no Linux |
+| [`3.Software/studio/`](3.Software/studio/) | O Studio: o robô em 3D no navegador, as expressões e os movimentos dele, e uma API para outros programas | 74 testes, com o robô emulado, no Windows 10 e no Linux; a página usada no Chrome |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | A webcam que segue o seu rosto, com um emulador do robô | 114 testes e uma execução completa com o emulador, no Windows 10 e no Linux |
 | [`4.CAD-Model/`](4.CAD-Model/) | A [animação](4.CAD-Model/README.md#animation) e o kit de peças para impressão 3D (STL, com nomes em inglês) | Os movimentos batem com as faixas do firmware e com o modelo CAD; toda peça do kit é uma malha fechada, pronta para imprimir |
 | [`5.Docs/`](5.Docs/) | Análise do original, roteiro e planos | n/a |
