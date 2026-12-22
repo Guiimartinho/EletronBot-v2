@@ -59,6 +59,7 @@ class Studio:
             "face": self._face,
             "speak": lambda a: engine.speak(_number(a, "level")),
             "clear": lambda a: engine.clear_picture(),
+            "card": self._card,
             "play": self._play,
             "pause": lambda a: engine.pause(a.get("on", True)),
             "seek": lambda a: engine.seek(_number(a, "t")),
@@ -88,6 +89,12 @@ class Studio:
             self.engine.look(x, y)
         if "expression" in a:
             self.engine.show(_text(a, "expression"), seconds)
+
+    def _card(self, a: dict) -> None:
+        known = {k: str(a[k]) for k in ("text", "title", "icon", "color") if a.get(k) is not None}
+        if not known.keys() & {"text", "title", "icon"}:
+            raise ValueError("a card has a `text`, a `title` or an `icon`")
+        self.engine.show_card(_number(a, "seconds") if a.get("seconds") is not None else 5.0, **known)
 
     def _play(self, a: dict) -> None:
         move = Move.from_dict(a["move"]) if "move" in a else self._find(_text(a, "name"))

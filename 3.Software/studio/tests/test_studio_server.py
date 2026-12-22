@@ -102,7 +102,7 @@ def test_commands_over_http(tmp_path):
         assert info["joints"]["body"] == {"min": -90, "max": 90} and info["expressions"] == list(LOOKS)
         assert any(m["name"] == "wave" and not m["own"] for m in info["moves"])
         for path, body in (("joints", {"body": 25}), ("face", {"expression": "happy", "look": [0.5, 0], "color": "#00ff00"}),
-                           ("speak", {"level": 0.4})):
+                           ("speak", {"level": 0.4}), ("card", {"text": "14:30", "icon": "clock", "seconds": 0.1})):
             r = await client.post(f"/api/{path}", json=body)
             assert (r.status, await r.json()) == (200, {"ok": True, "result": None}), path
         await asyncio.sleep(0.8)
@@ -129,6 +129,8 @@ def test_what_is_wrong(tmp_path):
                 ("POST", "play", {}, 400, "`name` is missing"),
                 ("POST", "play", {"move": {"keys": []}}, 400, "needs `keys`"),
                 ("POST", "seek", {"t": "x"}, 400, "`t` must be a number"),
+                ("POST", "card", {}, 400, "a card has a `text`"),
+                ("POST", "card", {"icon": "unicorn"}, 400, "no icon 'unicorn'"),
                 ("POST", "robot", {"where": "moon"}, 400, "no such robot"),
                 ("POST", "explode", {}, 400, "no command 'explode'"),
                 ("GET", "moves/nothing", None, 400, "no move 'nothing'"),
