@@ -21,6 +21,7 @@ from aiohttp import WSMsgType, web
 from PIL import Image
 
 from . import __version__, joints
+from .apps import Apps
 from .engine import Engine
 from .faces import LOOKS, Face
 from .moves import Library, Move, MoveError
@@ -42,13 +43,14 @@ HEADERS = {
 
 
 class Studio:
-    def __init__(self, engine: Engine, library: Library, key: str | None = None):
-        self.engine, self.library, self.key = engine, library, key
+    def __init__(self, engine: Engine, library: Library, key: str | None = None, apps: Apps | None = None):
+        self.engine, self.library, self.key, self.apps = engine, library, key, apps or Apps()
         self.clients: set[web.WebSocketResponse] = set()
         self.fresh: asyncio.Condition | None = None
         self.png: tuple[int, bytes] = (-1, b"")
         self.portraits: dict[str, bytes] = {}
         self.moves_changed = 0
+        self.preview: tuple[int, bytes] = (0, b"")
         self.commands = {
             "robot": lambda a: engine.connect(_text(a, "where")),
             "motors": lambda a: engine.set_motors(bool(a.get("on"))),
@@ -62,6 +64,7 @@ class Studio:
             "seek": lambda a: engine.seek(_number(a, "t")),
             "stop": lambda a: engine.stop_move(),
             "record": self._record,
+            "app": self._app,
         }
 
     # --------------------------------------------------------- commands
@@ -94,6 +97,13 @@ class Studio:
         move = self.engine.record(bool(a.get("on")), str(a.get("title") or ""))
         return None if move is None else move.to_dict()
 
+    def _app(self, a: dict) -> None:
+        chosen = {k: v for k, v in a.items() if k not in ("name", "on")}
+        self.apps.switch(_text(a, "name"), bool(a.get("on")), chosen)
+
+    def state(self) -> dict:
+        return {**self.engine.state(), "apps": self.apps.state()}
+
     def _find(self, name: str) -> Move:
         try:
             return self.library.get(name)
@@ -104,7 +114,7 @@ class Studio:
         return {"version": __version__,
                 "joints": {name: {"min": joints.LIMITS[name][0], "max": joints.LIMITS[name][1]}
                            for name in joints.NAMES},
-                "expressions": list(LOOKS), "moves": self.moves()}
+                "expressions": list(LOOKS), "moves": self.moves(), "apps": self.apps.info()}
 
     def moves(self) -> list[dict]:
         return [{"name": m.name, "title": m.title, "duration": m.duration, "loop": m.loop, "own": own}
@@ -122,6 +132,7 @@ class Studio:
             web.get("/api/expressions/{name}.png", self._expression),
             web.get("/api/ws", self._socket),
             web.post("/api/picture", self._picture),
+            web.post("/api/preview", self._preview),
             web.get("/api/moves", self._moves),
             web.get("/api/moves/{name}", self._move_get),
             web.put("/api/moves/{name}", self._move_put),
@@ -153,6 +164,7 @@ class Studio:
         self.engine.on_frame = None
         for ws in set(self.clients):
             await ws.close(code=1001, message=b"the Studio is closing")
+        await asyncio.get_running_loop().run_in_executor(None, self.apps.close)
 
     # ------------------------------------------------------ who may use it
 
@@ -195,17 +207,31 @@ class Studio:
         return _json(self.info())
 
     async def _state(self, request) -> web.Response:
-        return _json(self.engine.state())
+        return _json(self.state())
 
     async def _post(self, request) -> web.Response:
         args = await _body(request)
-        return _json({"ok": True, "result": self.command(request.match_info["command"], args)})
+        command = request.match_info["command"]
+        if command == "app":                # it may wait for a program to end
+            result = await asyncio.get_running_loop().run_in_executor(None, self.command, command, args)
+        else:
+            result = self.command(command, args)
+        return _json({"ok": True, "result": result})
 
     async def _picture(self, request) -> web.Response:
         data = await request.read()
         seconds = float(request.query["seconds"]) if "seconds" in request.query else None
         # Decoding a long animation takes a moment: not on the server's thread.
         await asyncio.get_running_loop().run_in_executor(None, self.engine.show_picture, data, seconds)
+        return _json({"ok": True})
+
+    async def _preview(self, request) -> web.Response:
+        """What a camera sees, from the program that looks through it, for the pages on this
+        computer only."""
+        data = await request.read()
+        if not data.startswith(b"\xff\xd8"):
+            raise ValueError("the preview is a JPEG")
+        self.preview = self.preview[0] + 1, data
         return _json({"ok": True})
 
     async def _face_png(self, request) -> web.Response:
@@ -251,13 +277,13 @@ class Studio:
 
     async def _socket(self, request) -> web.StreamResponse:
         """Out: {"type": "info"}, then {"type": "state"} and the display as a PNG at every
-        frame, and {"type": "moves"} when they change. In: {"do": COMMAND, ...}, with an
+        frame, a camera's preview as a JPEG, and {"type": "moves"} when they change. In: {"do": COMMAND, ...}, with an
         optional "id" that comes back in {"type": "done"}."""
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 * 1024 * 1024)
         await ws.prepare(request)
         await ws.send_json({"type": "info", **self.info()})
         self.clients.add(ws)
-        sender = asyncio.ensure_future(self._send_frames(ws))
+        sender = asyncio.ensure_future(self._send_frames(ws, _is_local(request.remote)))
         try:
             async for message in ws:
                 if message.type is WSMsgType.TEXT:
@@ -274,24 +300,33 @@ class Studio:
             if not isinstance(args, dict):
                 raise ValueError("a message is a JSON object")
             reply["id"] = args.pop("id", None)
-            reply["result"] = self.command(str(args.pop("do", "")), args)
+            command = str(args.pop("do", ""))
+            if command == "app":
+                loop = asyncio.get_running_loop()
+                reply["result"] = await loop.run_in_executor(None, self.command, command, args)
+            else:
+                reply["result"] = self.command(command, args)
         except (ValueError, MoveError) as e:
             reply["error"] = str(e)
         if reply.get("id") is not None or "error" in reply:
             await ws.send_json(reply)
 
-    async def _send_frames(self, ws) -> None:
-        """The newest frame each time. One that reads slowly misses some, and delays nobody."""
-        shown, moves = b"", self.moves_changed
+    async def _send_frames(self, ws, here: bool) -> None:
+        """The newest frame each time. One that reads slowly misses some, and delays nobody.
+        A camera's picture stays on this computer (`here`)."""
+        shown, moves, preview = b"", self.moves_changed, self.preview[0]
         try:
             while not ws.closed:
                 async with self.fresh:
                     await self.fresh.wait()
-                await ws.send_json({"type": "state", **self.engine.state()})
+                await ws.send_json({"type": "state", **self.state()})
                 png = self._png()
                 if png != shown:
                     shown = png
                     await ws.send_bytes(png)
+                if here and preview != self.preview[0]:
+                    preview = self.preview[0]
+                    await ws.send_bytes(self.preview[1])
                 if moves != self.moves_changed:
                     moves = self.moves_changed
                     await ws.send_json({"type": "moves", "moves": self.moves()})

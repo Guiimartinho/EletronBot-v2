@@ -71,7 +71,15 @@ def lan_address() -> str:
             return "127.0.0.1"
 
 
+def quietly(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+    """A page that goes away in the middle of something is not an error to print about; on
+    Windows, asyncio does."""
+    if not isinstance(context.get("exception"), (ConnectionResetError, ConnectionAbortedError)):
+        loop.default_exception_handler(context)
+
+
 async def serve(args: argparse.Namespace, ready=None) -> None:
+    asyncio.get_running_loop().set_exception_handler(quietly)
     key = (args.key or secrets.token_urlsafe(9)) if args.lan else None
     engine = Engine(args.robot, args.sdk)
     studio = Studio(engine, Library(args.moves), key)
@@ -82,6 +90,7 @@ async def serve(args: argparse.Namespace, ready=None) -> None:
     await web.SockSite(runner, sock).start()
     engine.start()
     url = f"http://127.0.0.1:{port}/"
+    studio.apps.url = url
     print(f"ElectronBot Studio {__version__}: {url}")
     if args.lan:
         print(f"From another device on this network: http://{lan_address()}:{port}/?key={key}")

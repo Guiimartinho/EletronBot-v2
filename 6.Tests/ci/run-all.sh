@@ -35,16 +35,20 @@ STAGES=("$@")
 
 mkdir -p "$REPORTS/status" "$REPORTS/logs" "$WORK"
 export COVERAGE_FILE=$WORK/.coverage
-# Where the webcam app and its tests find the YuNet model (see fetch_models).
-export WEBCAM_FOLLOW_MODELS=$WORK/models
+# Where the webcam app and the imitation, and their tests, find their models
+# (see fetch_models).
+export WEBCAM_FOLLOW_MODELS=$WORK/models EBMIMIC_MODELS=$WORK/models
 # The SDK library the Python code loads: the sdk stage's Linux build.
 export ELECTRONBOT_SDK=$WORK/sdk/linux
 
-# The webcam app's face-detection model, downloaded once (pinned and
-# checksummed). Without it the YuNet tests are skipped and the app uses Haar.
+# The webcam app's face-detection model and the imitation's three, downloaded
+# once (pinned and checksummed). Without them their tests are skipped, and the
+# webcam app uses Haar.
 fetch_models() {
 	python3 "$WEBCAM_APP/models/fetch.py" --dest "$WEBCAM_FOLLOW_MODELS" \
 		|| echo "no YuNet model: its tests are skipped"
+	python3 "$REPO/3.Software/mimic/ebmimic/models.py" --dest "$EBMIMIC_MODELS" \
+		|| echo "no pose models: their tests are skipped"
 }
 
 stage_workspace() {

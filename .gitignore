@@ -33,6 +33,9 @@ Thumbs.db
 /3.Software/webcam-follow/models/*.onnx
 /3.Software/webcam-follow/models/*.part
 
+# Downloaded by 3.Software/mimic
+/3.Software/mimic/models/
+
 # A local west workspace for the Zephyr firmware (see 2.Firmware/electronbot-zephyr/west.yml)
 /2.Firmware/.west/
 /2.Firmware/zephyr/

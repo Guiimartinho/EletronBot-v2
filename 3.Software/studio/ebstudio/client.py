@@ -1,0 +1,121 @@
+"""The Studio's API for other Python programs, with nothing but the standard library.
+
+    from ebstudio.client import Client
+
+    studio = Client()                               # the Studio on this computer
+    studio.call("play", name="wave")
+    studio.call("joints", body=30, head=5)
+    print(studio.state()["joints"])
+
+The commands are those of the API (../README.md). It keeps one connection, so it can send
+the joints thirty times a second; several threads may share it.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+
+URL = "http://127.0.0.1:8023"
+
+
+class StudioError(RuntimeError):
+    """The Studio refused something; the message says why."""
+
+
+class Client:
+    def __init__(self, url: str = URL, key: str | None = None, timeout: float = 5.0):
+        parts = urlsplit(url if "://" in url else f"http://{url}")
+        self.host, self.port, self.timeout = parts.hostname or "127.0.0.1", parts.port or 80, timeout
+        self.headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self.lock = threading.Lock()
+        self.connection: http.client.HTTPConnection | None = None
+
+    def request(self, method: str, path: str, body: bytes | None = None) -> bytes:
+        """Raises OSError when the Studio is not there."""
+        with self.lock:
+            for fresh in (self.connection is None, True):
+                if self.connection is None:
+                    self.connection = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+                try:
+                    self.connection.request(method, path, body, self.headers)
+                    response = self.connection.getresponse()
+                    data = response.read()
+                    break
+                except (OSError, http.client.HTTPException) as e:
+                    self.connection.close()
+                    self.connection = None
+                    if fresh:                   # an old connection may have been closed: once more
+                        raise e if isinstance(e, OSError) else ConnectionError(str(e)) from None
+        if response.status >= 400:
+            try:
+                words = json.loads(data)["error"]
+            except (ValueError, KeyError, TypeError):
+                words = f"{response.status} {response.reason}"
+            raise StudioError(words)
+        return data
+
+    def call(self, command: str, **args):
+        """Run a command of the API; its result."""
+        return json.loads(self.request("POST", f"/api/{command}", json.dumps(args).encode()))["result"]
+
+    def state(self) -> dict:
+        return json.loads(self.request("GET", "/api/state"))
+
+    def info(self) -> dict:
+        return json.loads(self.request("GET", "/api/info"))
+
+    def picture(self, data: bytes, seconds: float | None = None) -> None:
+        """Show an image file's bytes on the robot's display."""
+        self.request("POST", "/api/picture" + ("" if seconds is None else f"?seconds={seconds}"), data)
+
+    def preview(self, jpeg: bytes) -> None:
+        """Show what a camera sees in a corner of the page, only on the Studio's own computer."""
+        self.request("POST", "/api/preview", jpeg)
+
+    def wait(self, seconds: float = 10.0) -> bool:
+        """Whether the Studio answers within that time."""
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                self.state()
+                return True
+            except OSError:
+                if time.monotonic() >= until:
+                    return False
+                time.sleep(0.2)
+
+    def close(self) -> None:
+        with self.lock:
+            if self.connection is not None:
+                self.connection.close()
+                self.connection = None
+
+
+# ----------------------------------------------- programs the Studio starts (apps.py)
+
+
+def say(note: str) -> None:
+    """Tell the page how it goes: one of its words (web/js/i18n.js), or any text."""
+    print(f"@{note}", flush=True)
+
+
+def leash() -> threading.Event:
+    """An event that is set when the Studio wants this program to end, or is gone itself:
+    then it closes the program's input."""
+    ended = threading.Event()
+
+    def watch():
+        try:
+            while sys.stdin.buffer.read(1024):
+                pass
+        except (OSError, ValueError):
+            pass
+        ended.set()
+
+    threading.Thread(target=watch, daemon=True).start()
+    return ended
