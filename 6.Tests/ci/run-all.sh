@@ -7,7 +7,8 @@
 #   workspace  Zephyr workspace in /work/ws from 2.Firmware/electronbot-zephyr/west.yml
 #   sdk        the host SDK: Linux build with its tests and coverage, and the
 #              Windows DLL cross-compiled with MinGW-w64
-#   python     pytest over the Python code and the reference tests, with coverage
+#   python     pytest over the Python code (the bring-up check included) and the
+#              reference tests, with coverage
 #   webcam     the webcam-follow app driving its emulated robot (log and animation)
 #   zephyr     Twister on native_sim (emulated LCD, servos, USB host), with coverage
 #   builds     firmware for the real boards, with memory use
@@ -91,9 +92,9 @@ stage_python() {
 	rm -rf "$out" && mkdir -p "$out"
 	fetch_models
 	cd "$REPO" || return 1
-	python3 -m pytest 2.Firmware 3.Software 4.CAD-Model -q -p no:cacheprovider \
+	python3 -m pytest 2.Firmware 3.Software 4.CAD-Model 6.Tests/bring-up -q -p no:cacheprovider \
 		--junitxml="$out/junit.xml" \
-		--cov=2.Firmware --cov=3.Software --cov=4.CAD-Model \
+		--cov=2.Firmware --cov=3.Software --cov=4.CAD-Model --cov=6.Tests/bring-up \
 		--cov-report=term --cov-report=html:"$out/coverage" \
 		--cov-report=json:"$out/coverage.json"
 }

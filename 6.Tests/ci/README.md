@@ -8,7 +8,7 @@ results as an HTML report.
 |---|---|
 | `workspace` | Zephyr workspace in the `electronbot-work` volume, from `2.Firmware/electronbot-zephyr/west.yml` (Zephyr v4.5.1, CMSIS and the STM32 HAL only) |
 | `sdk` | The host SDK (`3.Software/electronbot-sdk`): built for Linux with coverage and tested (`ctest`) against its emulated robot, then cross-compiled for Windows x64 with MinGW-w64; the report links the Windows `electronbot.dll` and `electronbot-cli.exe` with their SHA-256 |
-| `python` | `pytest` over `2.Firmware`, `3.Software` and `4.CAD-Model`, with line coverage; the SDK's Python binding loads the `sdk` stage's library |
+| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and the bring-up check (`6.Tests/bring-up`), with line coverage; the SDK's Python binding, the webcam app and the bring-up check load the `sdk` stage's library |
 | `webcam` | The webcam-follow app (`3.Software/webcam-follow`) driving its emulated robot for the 14 s scripted visit: a log, charts of where the person is and where the robot points, and an animation of what the app saw |
 | `zephyr` | Twister on `native_sim`: the firmware's own code against an emulated LCD, emulated servos and a host on a virtual USB bus, with coverage of the firmware sources (lcov) |
 | `builds` | The firmware for the real boards (`electronbot_f405`, and the ServoDrive reference board), with memory use and the `.elf`, `.bin` and `.hex` files |
