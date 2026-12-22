@@ -100,6 +100,14 @@ if(EB_BUILD_TESTS)
     target_include_directories(test_${name} PRIVATE src)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
+  if(EB_WITH_LIBUSB)
+    # The USB transport with a libusb of the test's own: only its header is the real one.
+    add_executable(test_usb tests/test_usb.c src/eb_usb.c)
+    target_include_directories(test_usb PRIVATE include src
+      $<TARGET_PROPERTY:${EB_LIBUSB_TARGET},INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(test_usb PRIVATE EB_STATIC $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
+    add_test(NAME usb COMMAND test_usb)
+  endif()
   # Through the shared library, as programs see it.
   add_executable(test_exports tests/test_exports.c)
   target_link_libraries(test_exports PRIVATE electronbot)
