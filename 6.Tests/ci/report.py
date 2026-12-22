@@ -1,6 +1,7 @@
 """CI report for the ElectronBot repository.
 
-    report.py lcd FRAME.ppm OUT.png   the emulated LCD's memory as a round image
+    report.py lcd FRAME.ppm OUT.png   the emulated LCD's memory as a round image, or
+                                      several of them side by side
     report.py index REPORTS_DIR       REPORTS_DIR/index.html from the stage results
 
 The index reads what run-all.sh leaves in REPORTS_DIR: status/STAGE,
@@ -25,16 +26,19 @@ STAGES = ["workspace", "sdk", "python", "webcam", "zephyr", "builds", "renode", 
 ROBOT, PERSON = "#257de0", "#f47230"
 INK_2, GRID, AXIS, AWAY = "#666666", "#e7e7e7", "#c2c2c2", "#f2f2f2"
 
+LCD = 240           # the display's pixels, across and down
+
 
 def lcd_png(ppm, png):
     from PIL import Image, ImageDraw
 
     img = Image.open(ppm).convert("RGB")
     mask = Image.new("L", img.size, 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, img.width - 1, img.height - 1), fill=255)
-    out = Image.new("RGB", img.size, (0, 0, 0))
-    out.paste(img, mask=mask)
-    out.save(png)
+    for x in range(0, img.width, LCD):
+        for y in range(0, img.height, LCD):
+            ImageDraw.Draw(mask).ellipse((x, y, x + LCD - 1, y + LCD - 1), fill=255)
+    img.putalpha(mask)
+    img.save(png)
 
 
 def esc(text):
@@ -390,6 +394,10 @@ def zephyr_section(root):
         parts.append('<figure><img src="zephyr/lcd_frame.png" width="240" height="240" '
                      'alt="Image on the emulated LCD"><figcaption>The emulated LCD at the end '
                      "of the stream test.</figcaption></figure>")
+    if (out / "robot_faces.png").exists():
+        parts.append('<figure><img src="zephyr/robot_faces.png" width="720" height="360" '
+                     'alt="Eighteen expressions"><figcaption>The expressions, as the firmware '
+                     "draws them by itself.</figcaption></figure>")
     return "".join(parts)
 
 
