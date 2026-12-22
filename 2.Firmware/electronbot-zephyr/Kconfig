@@ -60,6 +60,28 @@ config EB_BLOCKED_MS
 
 endif # EB_SAFETY
 
+config EB_SENSES
+	bool "Notice hands, and being lifted or shaken"
+	default y
+	depends on SENSOR
+	help
+	  Read the gesture and motion sensors on the chest's board (sensors.h), which the
+	  original firmware does not use, and tell the host what they notice.
+
+if EB_SENSES
+
+config EB_SENSES_PERIOD_MS
+	int "Time between two readings of the motion sensor"
+	default 20
+
+config EB_SENSES_PRIORITY
+	int "Priority of the thread that reads the sensors"
+	default 6
+	help
+	  After the stream (the main thread, 0), which must not wait for it.
+
+endif # EB_SENSES
+
 config EB_WATCHDOG_MS
 	int "Longest time for the firmware to be stuck before the chip restarts"
 	default 4000

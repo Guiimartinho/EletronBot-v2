@@ -1,0 +1,12 @@
+common:
+  tags: electronbot
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+tests:
+  electronbot.head.senses: {}
+  # A head on its own: the chest's board is not connected.
+  electronbot.head.senses.missing:
+    extra_configs:
+      - CONFIG_TEST_NO_SENSORS=y

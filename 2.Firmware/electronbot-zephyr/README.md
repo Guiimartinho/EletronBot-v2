@@ -31,9 +31,10 @@ The original leaves the last 7 of those 32 bytes at zero, in both directions. Th
 | Byte | From the host | From the robot |
 |---|---|---|
 | 25 | `0xEB`: the next byte counts | `0xEB`: so do these |
-| 26 | How long to hold the pose with no frames coming, in tenths of a second; 0: for ever | Bits 0 to 5: the joint is blocked and gave way. Bit 6: at rest, because the host went quiet |
-| 27 | 0 | Bits 0 to 5: the joint's servo does not answer |
-| 28 to 31 | 0 | 0 |
+| 26 | How long to hold the pose with no frames coming, in tenths of a second; 0: for ever | Bits 0 to 5: the joint is blocked and gave way. Bit 6: at rest, because the host went quiet. Bit 7: [in somebody's hands](#what-it-notices) |
+| 27 | 0 | Bits 0 to 5: the joint's servo does not answer. Bit 6: the gesture sensor does not; bit 7: the motion sensor |
+| 28 | 0 | Bits 0 to 3: the last [thing it noticed](#what-it-notices); 0: nothing yet. Bits 4 to 7: one more with each, from 15 back to 0 |
+| 29 to 31 | 0 | The acceleration forwards, to its left and up: signed, in 1/64 g. Standing still it is 0, 0, 64 |
 
 ## USB
 
@@ -67,6 +68,25 @@ The original passes the host's set-points straight to the servos. This firmware 
 
 The times are in `Kconfig`. The speeds and the time for a blocked joint are choices to be tuned on the robot. With `CONFIG_EB_SAFETY=n` the joints behave as in the original; the CI tests both.
 
+## What it notices
+
+The board in the chest has a gesture sensor (PAJ7620U2) and a motion sensor (MPU6050), which the original firmware does not use. This one reads them (`CONFIG_EB_SENSES`, on by default) and tells the host what happened. What the robot does about it is the host's business: with [the Studio](../../3.Software/studio/README.md#use) it looks at your hand, waves back, and gets dizzy when it is shaken.
+
+| Number | What | How it knows |
+|---|---|---|
+| 1, 2, 3, 4 | A hand passes up, down, to the left, to the right, as seen by who stands in front of the robot | The gesture sensor recognises it. It also reports the start of a longer gesture as one of these, so they wait for 0.35 s |
+| 5, 6, 7, 8 | A hand comes near, goes away, goes round clockwise or counterclockwise | The gesture sensor |
+| 9 | A hand waves | The gesture sensor, or three passes in a row |
+| 10 | Somebody lifted the robot | A hand leans it to all sides, all the time. On a table it only turns about the vertical, with its own waist |
+| 11 | Somebody put it down | No hand is as still as a table |
+| 12 | Somebody shook it | Five hard pushes, each against the one before |
+
+- **What the robot moves itself is not a hand.** While an arm or the waist moves, and for 0.4 s after, it does not listen to the gesture sensor.
+- **The servos come first.** The sensors are on their I2C bus. Reading them takes a tenth of it, less than 2 ms at a time, in a thread that the display and the USB never wait for.
+- **It does without them.** A sensor that does not answer is reported to the host and asked again every few seconds.
+
+The thresholds are at the top of [`src/senses.c`](src/senses.c). They were chosen on a simulated robot and wait for a real one.
+
 ## Source map
 
 | File | Role |
@@ -79,6 +99,8 @@ The times are in `Kconfig`. The speeds and the time for a blocked joint are choi
 | `src/joints.h/.c` | The joint table (addresses, servo and model ranges) and the angle mapping |
 | `src/robot.h/.c` | Joint set points, motors, telemetry, going to rest |
 | `src/motion.h/.c` | [What protects the robot](#protecting-the-robot): speeds, raised arms, blocked joints |
+| `src/senses.h/.c` | [What it notices](#what-it-notices): from the sensors' readings to events. Only the arithmetic |
+| `src/sensors.h/.c` | Reads the two sensors, with Zephyr's drivers |
 | `src/watchdog.h/.c` | The chip's independent watchdog |
 | `src/shell.c` | Debug shell on USART1 (`eb ...`) |
 | `src/main.c` | Boot order of the original |
@@ -94,6 +116,7 @@ All pins come from the original CubeMX project (`legacy/2.Firmware/ElectronBot-f
 | USB | OTG HS with an external ULPI PHY: CK PA5, D0 PA3, D1 PB0, D2 PB1, D3 PB10, D4 PB11, D5 PB12, D6 PB13, D7 PB5, STP PC0, DIR PC2, NXT PC3 | High speed |
 | LCD (GC9A01) | SPI1 SCK PB3, MOSI PA7; DC PB4, RES PB6, CS PB7; backlight PA11 | 42 MHz; TX on DMA2 stream 3 channel 3, as in the original |
 | Joints | I2C1 SCL PB8, SDA PB9 | 100 kHz |
+| Gesture and motion sensors | The same I2C bus: PAJ7620U2 at 0x73, MPU6050 at 0x68 | Their interrupt lines are not wired |
 | Debug | USART1 TX PA9, RX PA10 | 115200 baud, console and shell |
 
 Clocks: an 8 MHz HSE, with the PLL set to 168 MHz SYSCLK and 48 MHz on the Q output.
@@ -107,6 +130,7 @@ The wire behaviour is the same, and so is what the programs see on USB ([USB](#u
 3. **The stream resynchronises.** If the host stops in the middle of a frame (a killed process, an unplugged cable), the firmware goes back to chunk 0 after `CONFIG_EB_RESYNC_TIMEOUT_MS` without traffic. The original keeps counting from where it was. A malformed transfer is dropped and counted, and is not shown on the LCD.
 4. **A debug shell** on USART1:
    - `eb status` shows the stream counters, and each joint: where it is, where it was sent, blocked or not answering;
+   - `eb senses` shows what the sensors measure, and the last thing the robot noticed;
    - `eb servo get|set|enable|config <joint> ...` drives one joint, including setting a new I2C ID and gains;
    - `eb lcd fill <rrggbb>` fills the LCD;
    - `eb watchdog` stops feeding the watchdog, to see it restart the chip.
@@ -135,6 +159,7 @@ The CI does the same in a container: see [`6.Tests/ci`](../../6.Tests/ci).
 | Reference | The original's descriptors, LCD init table and protocol layout, as read from its sources | `python -m pytest 2.Firmware/electronbot-zephyr/tests` |
 | Emulated hardware | [`tests/stream`](tests/stream), on `native_sim`. The firmware's own sources run against an emulated GC9A01 (SPI), six emulated ServoDrives (I2C) and a USB host on a virtual bus. The host does what `USBInterface.dll` does, and one case hands the bus to the host SDK's own protocol code (`3.Software/electronbot-sdk/src/eb_protocol.c`). 15 cases: enumeration, descriptors (the BOS descriptor and the Microsoft OS 2.0 set as Windows reads them), LCD init, frames on the LCD, joints, enable, out-of-range set points, malformed transfers, host restart mid-frame, a missing servo, the host SDK. The LCD memory is saved as an image. | `west twister -T 2.Firmware -p native_sim` |
 | Emulated servos | [`tests/safety`](tests/safety), on `native_sim`. The joint code against six emulated ServoDrives that can be anywhere, get stuck or be missing. 16 cases: random set-points, nothing jumps, arms, one frame only, the program gone and back, blocked joints, the motors off, a restart. | The same command |
+| Emulated sensors | [`tests/senses`](tests/senses), on `native_sim`. A simulated robot that stands on a table where somebody types and knocks, dances, is lifted, carried, shaken and put down; and Zephyr's own drivers reading an emulated PAJ7620U2 and MPU6050. 14 cases: no false alarms, hundreds of lifts and shakes, one gesture told from another, its own arms and waist, a sensor that is missing or stops answering, the servos on the same bus. | The same command |
 | Emulated MCU | [`tests/renode`](tests/renode): the ELF for the real board on Renode's STM32F4 model. It boots, brings the LCD up over SPI with DMA, survives an empty I2C bus and answers on the shell; and the watchdog restarts it when it is stuck. | `renode-test --variable ELF:<zephyr.elf> tests/renode/head.robot` |
 
 The CI runs all of them, with coverage of the firmware sources.

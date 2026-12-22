@@ -23,6 +23,7 @@
 #include "joints.h"
 #include "motion.h"
 #include "robot.h"
+#include "sensors.h"
 #include "servo_bus.h"
 
 LOG_MODULE_REGISTER(eb_robot, CONFIG_EB_LOG_LEVEL);
@@ -32,6 +33,10 @@ static bool command_servo(struct eb_robot *r, int j, float servo)
 {
 	float reply;
 
+	if (r->enabled && fabsf(servo - r->told[j]) > 0.1f) {
+		eb_sensors_moved(j != 0);       /* any but the head's */
+	}
+	r->told[j] = servo;
 	if (eb_servo_command(eb_joints[j].i2c_addr, EB_SERVO_OP_SET_ANGLE, servo, &reply) == 0) {
 		r->servo_angle[j] = reply;
 		r->online[j] = true;

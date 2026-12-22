@@ -20,6 +20,7 @@
 
 #include "display.h"
 #include "protocol.h"
+#include "sensors.h"
 #include "stream.h"
 #include "usb_link.h"
 #include "watchdog.h"
@@ -84,6 +85,7 @@ static void send_status(void)
 		return;
 	}
 	eb_robot_status(s.robot, status);
+	eb_sensors_status(status);
 	ret = eb_link_send_status(status, sizeof(status));
 	if (ret == 0) {
 		s.status_pending = true;
