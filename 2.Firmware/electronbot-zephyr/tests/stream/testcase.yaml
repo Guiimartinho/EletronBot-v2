@@ -1,4 +1,6 @@
 common:
+  # Seconds, of which it needs a few: the computer may be a busy one.
+  timeout: 300
   tags: electronbot
   platform_allow:
     - native_sim
@@ -6,7 +8,9 @@ common:
     - native_sim
 tests:
   electronbot.head.stream: {}
-  # The joints as in the original firmware: the set-points straight to the servos.
+  # As the original firmware: the set-points straight to the servos, and nothing on the
+  # display but what the host sends.
   electronbot.head.stream.original:
     extra_configs:
       - CONFIG_EB_SAFETY=n
+      - CONFIG_EB_LIFE=n

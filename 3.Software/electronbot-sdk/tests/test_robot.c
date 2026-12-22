@@ -10,7 +10,7 @@
 #include "eb_thread.h"
 
 static unsigned char image_a[EB_FRAME_BYTES], image_b[EB_FRAME_BYTES], seen[EB_FRAME_BYTES];
-static const struct eb_timing fast = { 1, 3, 50 };
+static const struct eb_timing fast = { 1, 3, 50, 1, 3 };
 
 static void test_a_frame_reaches_the_robot(void)
 {
@@ -110,6 +110,7 @@ struct gate {
 	eb_mutex lock;
 	eb_cond cond;
 	int held;
+	int passes;         /* and yet it lets this many through */
 	int waiting;
 	struct eb_transport inner;
 };
@@ -126,11 +127,12 @@ static int gate_write(void *ctx, const uint8_t *data, size_t len, unsigned int m
 	struct gate *g = ctx;
 
 	eb_mutex_lock(&g->lock);
-	while (g->held) {
+	while (g->held && g->passes == 0) {
 		g->waiting = 1;
 		eb_cond_broadcast(&g->cond);
 		eb_cond_wait(&g->cond, &g->lock);
 	}
+	g->passes -= g->passes > 0;
 	eb_mutex_unlock(&g->lock);
 	return g->inner.write(g->inner.ctx, data, len, ms);
 }
@@ -508,17 +510,346 @@ static void test_the_environment_picks_the_robot(void)
 	eb_free(bot);
 }
 
+/* ------------------------------------------------- the card in the robot's head */
+
+static unsigned char clip[150000];
+
+/* Something that looks like a clip, as far as the SDK looks. */
+static size_t make_clip(size_t size)
+{
+	test_fill_frame(clip, size, (unsigned int)size);
+	memcpy(clip, "EBC1", 4);
+	return size;
+}
+
+static void test_the_robots_firmware_and_card(void)
+{
+	int major = 0, minor = 0, patch = -1;
+	uint32_t size, before, after;
+	eb_robot *bot = eb_new();
+
+	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
+	CHECK_EQ(eb_get_firmware(bot, &major, &minor, &patch), EB_OK);
+	CHECK(major == 3 && minor == 1 && patch == 0);
+	CHECK_EQ(eb_get_firmware(bot, NULL, NULL, NULL), EB_OK);
+	CHECK_EQ(eb_get_card(bot, &size, &before), EB_OK);
+	CHECK(size == 256 * 1024 && before == size);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, make_clip(100000)), EB_OK);
+	CHECK_EQ(eb_get_card(bot, NULL, &after), EB_OK);
+	CHECK_EQ(before - after, 98);
+
+	eb_loopback_card(eb_robot_transport(bot)->ctx, 0);
+	CHECK_EQ(eb_get_card(bot, &size, &after), EB_ERR_NO_CARD);
+	CHECK_EQ(size, 0);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), EB_ERR_NO_CARD);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, 5000), EB_ERR_NO_CARD);
+	CHECK(strstr(eb_last_error(bot), "wave.ebc") != NULL);
+	CHECK_EQ(eb_remove_clip(bot, "wave.ebc"), EB_ERR_NO_CARD);
+	CHECK_EQ(eb_get_firmware(bot, NULL, NULL, NULL), EB_OK);
+	eb_free(bot);
+}
+
+static void test_clips_on_the_card(void)
+{
+	static const struct {
+		const char *name;
+		int event;
+	} names[] = {
+		{ "wave.ebc", EB_EVENT_WAVE }, { "Wave-2.ebc", EB_EVENT_WAVE }, { "waves.ebc", EB_EVENT_NONE },
+		{ "PICKED_UP.EBC", EB_EVENT_PICKED_UP }, { "up (old).ebc", EB_EVENT_UP },
+		{ "a day at the beach.ebc", EB_EVENT_NONE },
+	};
+	struct eb_clip clips[64];
+	eb_robot *bot = eb_new();
+
+	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
+	CHECK_EQ(eb_list_clips(bot, clips, 64), 0);
+	for (int i = 0; i < 6; i++) {
+		CHECK_EQ(eb_send_clip(bot, names[i].name, clip, make_clip(40000 + 500 * i)), EB_OK);
+	}
+	CHECK_EQ(eb_list_clips(bot, clips, 64), 6);
+	for (int i = 0; i < 6; i++) {
+		CHECK(strcmp(clips[i].name, names[i].name) == 0);
+		CHECK_EQ(clips[i].event, names[i].event);
+		CHECK_EQ(clips[i].size, 40000 + 500 * i);
+	}
+
+	/* In the place of another, and gone. */
+	CHECK_EQ(eb_send_clip(bot, "WAVE.ebc", clip, make_clip(12)), EB_OK);
+	CHECK_EQ(eb_remove_clip(bot, "wave-2.ebc"), EB_OK);
+	CHECK_EQ(eb_remove_clip(bot, "wave-2.ebc"), EB_ERR_NO_CLIP);
+	CHECK(strstr(eb_last_error(bot), "wave-2.ebc") != NULL);
+	CHECK_EQ(eb_list_clips(bot, clips, 64), 5);
+	CHECK(strcmp(clips[4].name, "WAVE.ebc") == 0);
+	CHECK_EQ(clips[4].size, 12);
+
+	/* More than fit in an answer, and more than there is room for. */
+	for (int i = 0; i < 40; i++) {
+		char name[32];
+
+		snprintf(name, sizeof(name), "holiday pictures %d.ebc", i);
+		CHECK_EQ(eb_send_clip(bot, name, clip, make_clip(1000 + i)), EB_OK);
+	}
+	memset(clips, 0, sizeof(clips));
+	CHECK_EQ(eb_list_clips(bot, clips, 64), 45);
+	CHECK(strcmp(clips[44].name, "holiday pictures 39.ebc") == 0);
+	CHECK_EQ(clips[44].size, 1039);
+	CHECK_EQ(clips[45].size, 0);
+	memset(clips, 0, sizeof(clips));
+	CHECK_EQ(eb_list_clips(bot, clips, 30), 45);
+	CHECK_EQ(clips[29].size, 1024);
+	CHECK_EQ(clips[30].size, 0);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), 45);
+	eb_free(bot);
+}
+
+static void test_clips_that_the_robot_refuses(void)
+{
+	static const char *const names[] = { "", "wave", ".ebc", "a/b.ebc", " a.ebc", "caf\xc3\xa9.ebc",
+		"this name has more characters than a clip's name may have.ebc" };
+	static unsigned char large[8 * 1024 * 1024];
+	eb_robot *bot = eb_new();
+
+	CHECK_EQ(eb_connect(bot, "loopback"), EB_OK);
+	eb_loopback_card(eb_robot_transport(bot)->ctx, 8 * 1024);
+	make_clip(5000);
+	for (int i = 0; i < 7; i++) {
+		CHECK_EQ(eb_send_clip(bot, names[i], clip, 5000), EB_ERR_INVALID);
+		CHECK(strstr(eb_last_error(bot), "a clip's name") != NULL);
+	}
+	CHECK_EQ(eb_remove_clip(bot, "wave"), EB_ERR_INVALID);
+	memcpy(large, "EBC1", 4);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", large, sizeof(large)), EB_ERR_CARD_FULL);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, 11), EB_ERR_INVALID);
+	clip[0] = 'G';
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, 5000), EB_ERR_INVALID);
+	CHECK(strstr(eb_last_error(bot), "not a clip") != NULL);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), 0);
+	eb_free(bot);
+}
+
+/* A robot that has never heard of messages, as the original firmware: nothing is sent. */
+static void test_older_firmware_is_not_asked(void)
+{
+	struct eb_transport t;
+	struct gate gate = { 0 };
+	eb_robot *bot = eb_new();
+	char error[100];
+
+	CHECK_EQ(eb_loopback_open(&gate.inner, error, sizeof(error)), EB_OK);
+	eb_mutex_init(&gate.lock);
+	eb_cond_init(&gate.cond);
+	gate.held = 1;                  /* a write would wait for ever */
+	t = (struct eb_transport){ "gate", gate_read, gate_write, gate_close, &gate, 0x0300 };
+	CHECK_EQ(eb_connect_transport(bot, &t, NULL), EB_OK);
+	CHECK_EQ(eb_get_firmware(bot, NULL, NULL, NULL), EB_ERR_NOT_SUPPORTED);
+	CHECK(strstr(eb_last_error(bot), "3.1") != NULL);
+	CHECK_EQ(eb_get_card(bot, NULL, NULL), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", clip, make_clip(5000)), EB_ERR_NOT_SUPPORTED);
+	CHECK_EQ(eb_remove_clip(bot, "wave.ebc"), EB_ERR_NOT_SUPPORTED);
+	CHECK(eb_is_connected(bot));
+	eb_free(bot);
+}
+
+/* The emulated robot, with a log of what it gets: 'f' a frame, 'm' a message. */
+struct order {
+	struct eb_transport inner;
+	char log[4096];
+	int n;
+};
+
+static int order_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned int ms)
+{
+	struct order *o = ctx;
+
+	return o->inner.read(o->inner.ctx, buf, size, got, ms);
+}
+
+static int order_write(void *ctx, const uint8_t *data, size_t len, unsigned int ms)
+{
+	struct order *o = ctx;
+	int message = len <= 512 && memcmp(data, "EBM1", 4) == 0;
+
+	if ((message || len == EB_CHUNK_BODY_BYTES) && o->n < (int)sizeof(o->log) - 1) {
+		o->log[o->n++] = message ? 'm' : 'f';
+	}
+	return o->inner.write(o->inner.ctx, data, len, ms);
+}
+
+static void order_close(void *ctx)
+{
+	struct order *o = ctx;
+
+	o->inner.close(o->inner.ctx);
+}
+
+static volatile int streaming;
+
+static EB_THREAD_FN(streams)
+{
+	eb_robot *bot = arg;
+
+	while (streaming) {
+		if (eb_sync(bot) != EB_OK) {
+			break;
+		}
+	}
+	return EB_THREAD_DONE;
+}
+
+/* Frames and a long file, both as fast as they can go: they take turns. */
+static void test_frames_and_messages_take_turns(void)
+{
+	static unsigned char large[3 * 1024 * 1024];
+	static struct order order;
+	struct eb_transport t = { "order", order_read, order_write, order_close, &order, EB_RELEASE_MESSAGES };
+	eb_robot *bot = eb_new();
+	eb_thread thread;
+	char error[100];
+	int messages = 0, together = 0;
+
+	CHECK_EQ(eb_loopback_open(&order.inner, error, sizeof(error)), EB_OK);
+	CHECK_EQ(eb_connect_transport(bot, &t, NULL), EB_OK);
+	memcpy(large, "EBC1", 4);
+	streaming = 1;
+	CHECK_EQ(eb_thread_start(&thread, streams, bot), 0);
+	CHECK_EQ(eb_send_clip(bot, "wave.ebc", large, sizeof(large)), EB_OK);
+	streaming = 0;
+	eb_thread_join(thread);
+	CHECK_EQ(eb_wait(bot), EB_OK);
+	CHECK_EQ(eb_list_clips(bot, NULL, 0), 1);
+
+	for (int i = 0; i < order.n; i++) {
+		messages += order.log[i] == 'm';
+		together += i > 0 && order.log[i] == 'm' && order.log[i - 1] == 'm';
+	}
+	CHECK_EQ(messages, 77 + 1);     /* the pieces, and the list */
+	/* Never one in the middle of a frame, and hardly ever two in a row: only while the
+	 * other thread was not back yet. */
+	for (int i = 0, f = 0; i < order.n; i++) {
+		if (order.log[i] == 'm') {
+			CHECK_EQ(f % 4, 0);
+		} else {
+			f++;
+		}
+	}
+	CHECK(together < messages / 2);
+	CHECK(eb_frames(bot) >= 20);
+	eb_free(bot);
+}
+
+struct sending {
+	eb_robot *bot;
+	int result;
+};
+
+static EB_THREAD_FN(sends_a_clip)
+{
+	struct sending *s = arg;
+
+	s->result = eb_send_clip(s->bot, "wave.ebc", clip, sizeof(clip));
+	return EB_THREAD_DONE;
+}
+
+static EB_THREAD_FN(disconnects)
+{
+	eb_disconnect(arg);
+	return EB_THREAD_DONE;
+}
+
+/* The robot takes its time with a clip: how it goes, and what happens if the program ends. */
+static void test_a_clip_on_its_way(void)
+{
+	for (int ends = 0; ends < 2; ends++) {
+		struct gate gate = { 0 };
+		struct eb_transport t = { "gate", gate_read, gate_write, gate_close, &gate,
+					  EB_RELEASE_MESSAGES };
+		struct sending sending = { eb_new(), 1 };
+		eb_robot *bot = sending.bot;
+		eb_thread thread, closer;
+		char error[100];
+
+		eb_mutex_init(&gate.lock);
+		eb_cond_init(&gate.cond);
+		gate.held = 1;
+		gate.passes = 3;        /* the first piece, of four, takes three transfers */
+		CHECK_EQ(eb_loopback_open(&gate.inner, error, sizeof(error)), EB_OK);
+		CHECK_EQ(eb_connect_transport(bot, &t, NULL), EB_OK);
+		make_clip(sizeof(clip));
+		CHECK(eb_send_progress(bot) < 0.0f);
+		CHECK_EQ(eb_thread_start(&thread, sends_a_clip, &sending), 0);
+
+		eb_mutex_lock(&gate.lock);
+		while (!gate.waiting) {
+			eb_cond_wait(&gate.cond, &gate.lock);
+		}
+		eb_mutex_unlock(&gate.lock);
+		CHECK(eb_send_progress(bot) == (float)((double)EB_MESSAGE_DATA / sizeof(clip)));
+
+		if (ends) {
+			CHECK_EQ(eb_thread_start(&closer, disconnects, bot), 0);
+			/* It would wait for the clip, but the robot is being closed. */
+			CHECK_EQ(eb_sync(bot), EB_ERR_NOT_CONNECTED);
+		}
+		eb_mutex_lock(&gate.lock);
+		gate.held = 0;
+		eb_cond_broadcast(&gate.cond);
+		eb_mutex_unlock(&gate.lock);
+		if (ends) {
+			eb_thread_join(closer);
+		}
+		eb_thread_join(thread);
+		CHECK_EQ(sending.result, ends ? EB_ERR_NOT_CONNECTED : EB_OK);
+		CHECK(eb_send_progress(bot) < 0.0f);
+		if (!ends) {
+			CHECK_EQ(eb_list_clips(bot, NULL, 0), 1);
+		}
+		eb_free(bot);
+		eb_cond_destroy(&gate.cond);
+		eb_mutex_destroy(&gate.lock);
+	}
+	CHECK(eb_send_progress(NULL) < 0.0f);
+}
+
 static void test_words_for_every_result(void)
 {
-	for (int r = EB_ERR_NOT_SUPPORTED; r <= EB_OK; r++) {
+	for (int r = EB_ERR_CARD; r <= EB_OK; r++) {
 		CHECK(strcmp(eb_strerror(r), "unknown error") != 0);
 	}
 	CHECK(strcmp(eb_strerror(-100), "unknown error") == 0);
 	CHECK(strcmp(eb_version(), EB_VERSION) == 0);
 }
 
-int main(void)
+/* A clip for the tests of electronbot-cli: a red picture. */
+static int write_clip(const char *path)
 {
+	static const uint8_t head[] = { 'E', 'B', 'C', '1', 1, 0, 1, 0, 0xE8, 3, 0, 0,
+					0xE8, 3, 0, 0, EB_LCD_WIDTH, EB_LCD_HEIGHT };
+	static const uint8_t run[] = { 255, 0x00, 0xF8 };       /* 129 pixels */
+	int left = EB_LCD_WIDTH * EB_LCD_HEIGHT;
+	FILE *f = fopen(path, "wb");
+
+	if (f == NULL) {
+		return 1;
+	}
+	fwrite(head, sizeof(head), 1, f);
+	for (; left >= 129; left -= 129) {
+		fwrite(run, sizeof(run), 1, f);
+	}
+	if (left > 0) {
+		const uint8_t last[] = { (uint8_t)(126 + left), 0x00, 0xF8 };
+
+		fwrite(last, sizeof(last), 1, f);
+	}
+	return fclose(f) != 0;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 3 && strcmp(argv[1], "--clip") == 0) {
+		return write_clip(argv[2]);
+	}
 	RUN(test_a_frame_reaches_the_robot);
 	RUN(test_the_image_stays_set);
 	RUN(test_joints_follow_when_the_motors_are_on);
@@ -533,6 +864,12 @@ int main(void)
 	RUN(test_calls_without_a_robot);
 	RUN(test_robot_addresses);
 	RUN(test_the_environment_picks_the_robot);
+	RUN(test_the_robots_firmware_and_card);
+	RUN(test_clips_on_the_card);
+	RUN(test_clips_that_the_robot_refuses);
+	RUN(test_older_firmware_is_not_asked);
+	RUN(test_frames_and_messages_take_turns);
+	RUN(test_a_clip_on_its_way);
 	RUN(test_words_for_every_result);
 	return test_failures();
 }

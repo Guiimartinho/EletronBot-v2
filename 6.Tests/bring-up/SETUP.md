@@ -20,6 +20,8 @@ otherwise.
       the original ServoToolKit).
 - [ ] For the webcam app's virtual camera (Phase 1): OBS Studio on Windows;
       the `v4l2loopback` kernel module on Linux.
+- [ ] If you like, a microSD card of up to 32 GB, for the pictures that the robot shows
+      [on its own](../../2.Firmware/electronbot-zephyr/README.md#on-its-own).
 
 ## 1. Flash the firmware
 
@@ -84,9 +86,10 @@ from probing it.
 ## 3. Check the link
 
 ```bash
-electronbot-cli check       # one black frame, motors off; prints the six joint angles
+electronbot-cli check       # one black frame, motors off; prints the firmware's version and the six joint angles
 electronbot-cli pattern     # colour bars with a moving line (150 frames)
 electronbot-cli senses      # what it notices: pass a hand in front of its chest, lift it, shake it
+electronbot-cli clips       # what is on the microSD card in its head, if there is one
 ```
 
 `electronbot-cli` is in the SDK's build folder (`build/Release/` with Visual
@@ -123,6 +126,9 @@ addresses, the PID values of the original robot and both procedures:
       *standing still*; it names a wave, a hand to the left and one to the right, as you see
       them; it says *picked up* and *put down*. If a side is wrong, the sensor is not mounted
       as the CAD model has it: see `src/sensors.c` in the firmware.
+- [ ] With no program on the PC, the robot opens its eyes, blinks, and looks at a hand.
+- [ ] With a microSD card: `eb card test` on the debug port says *ok*, and a clip sent with
+      `electronbot-cli send` is on the display when its time comes, or with `eb card <event>`.
 - [ ] All six servos respond and are calibrated.
 - [ ] Power holds when several servos move (no brown-out, no disconnect).
 

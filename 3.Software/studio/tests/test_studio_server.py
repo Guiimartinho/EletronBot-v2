@@ -4,6 +4,7 @@ import io
 import json
 import re
 import socket
+import threading
 from pathlib import Path
 
 import aiohttp
@@ -15,6 +16,7 @@ from PIL import Image
 
 from ebstudio import __main__ as program
 from ebstudio import door as doors
+from ebstudio import server
 from ebstudio.apps import APPS, Apps
 from ebstudio.door import Door
 from ebstudio.engine import Engine
@@ -99,6 +101,7 @@ def test_the_pages_words():
     assert len(asked) > 40 and asked <= keys[0]
     assert set(LOOKS) <= keys[0]
     assert {m.name for m, own in Library().all()} | set(REFLEXES) <= keys[0]
+    assert {"no_card", "card_full", "old_firmware", "no_robot"} <= keys[0]          # CardError's notes
     ids = set(re.findall(r'id="([\w-]+)"', html))
     assert set(re.findall(r"\$\('([\w-]+)'\)", script)) <= ids
     for app in APPS.values():
@@ -205,6 +208,81 @@ def test_moves_and_pictures(tmp_path):
         await client.post("/api/clear")
         await asyncio.sleep(0.1)
         assert not studio.engine.state()["picture"]
+    serve(test, tmp_path)
+
+
+def saved(color, kind="PNG"):
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(out, kind)
+    return out.getvalue()
+
+
+def test_clips(tmp_path):
+    async def test(client, studio):
+        async def there():
+            return await (await client.get("/api/clips")).json()
+
+        async def names():
+            return [clip["name"] for clip in (await there())["clips"]]
+
+        await asyncio.sleep(0.1)
+        empty = await there()
+        assert empty["clips"] == [] and empty["note"] == "" and empty["card"]["free"] == empty["card"]["size"]
+        async with client.ws_connect("/api/ws") as ws:
+            await until(ws, of("info"))
+            r = await client.post("/api/clips?event=wave&title=party.gif", data=saved((250, 0, 0)))
+            assert await r.json() == {"name": "wave.ebc"}
+            await until(ws, of("clips"))                                # every page hears of it
+            assert studio.engine.state()["picture"] and (studio.engine.display()[1][..., 0] > 240).all()
+            await client.post("/api/face", json={"expression": "happy"})
+            await asyncio.sleep(0.1)
+            r = await client.post("/api/clips?title=Feliz")             # what the display shows
+            assert await r.json() == {"name": "Feliz.ebc"} and not studio.engine.state()["picture"]
+            await client.post("/api/picture", data=saved((0, 250, 0)))
+            assert await (await client.post("/api/clips?event=wave")).json() == {"name": "wave-2.ebc"}
+            assert await names() == ["wave.ebc", "Feliz.ebc", "wave-2.ebc"]
+            assert studio.state(True)["clip"] is None
+            r = await client.delete("/api/clips/wave.ebc")
+            assert r.status == 200 and await names() == ["Feliz.ebc", "wave-2.ebc"]
+        for path, body, words, note in (
+                ("clips?event=sneeze", b"", "it does not notice 'sneeze'", None),
+                ("clips", b"nothing to see", "", None),
+                ("clips", b"EBC1", "a clip cut short", None)):
+            r = await client.post(f"/api/{path}", data=body)
+            answer = await r.json()
+            assert r.status == 400 and answer["error"] and words in answer["error"] and answer.get("note") == note
+        r = await client.delete("/api/clips/wave.ebc")
+        assert r.status == 400 and "no such clip" in (await r.json())["error"]
+        studio.engine.link.card = lambda: {"size": 8, "free": 0}
+        r = await client.post("/api/clips", data=saved((0, 0, 0)))
+        assert r.status == 400 and (await r.json())["note"] == "card_full"
+        assert await names() == ["Feliz.ebc", "wave-2.ebc"]
+    serve(test, tmp_path)
+
+
+def test_a_clip_on_its_way(tmp_path, monkeypatch):
+    """How much of it has gone, for all to see; and the next one waits for its turn."""
+    async def test(client, studio):
+        await asyncio.sleep(0.1)
+        robot, going, order = studio.engine.link, threading.Event(), []
+
+        def send(name, data):
+            order.append(name)
+            robot.sending = 0.25
+            assert going.wait(10)
+            robot.sending = None
+            robot.files[name] = data
+        robot.send_clip = send
+        both = [asyncio.ensure_future(client.post(f"/api/clips?event={event}", data=saved((9, 9, 9)))) for event in ("up", "up")]
+        async with client.ws_connect("/api/ws") as ws:
+            state = await until(ws, lambda m: of("state")(m) and m["clip"])
+            assert state["clip"] == 0.25 and order == ["up.ebc"]
+            going.set()
+            await until(ws, lambda m: of("state")(m) and m["clip"] is None and len(robot.files) == 2)
+        assert {(await (await r).json())["name"] for r in both} == set(order) == {"up.ebc", "up-2.ebc"}
+        monkeypatch.setattr(server, "MAX_CLIP", 1000)
+        r = await client.post("/api/clips", data=bytes(5000))
+        assert r.status == 413 and (await r.json())["error"] == "the file is too large"
     serve(test, tmp_path)
 
 

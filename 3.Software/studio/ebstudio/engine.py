@@ -19,10 +19,10 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageOps, ImageSequence
 
-from . import joints
+from . import clips, joints
 from .cards import Card, card
 from .faces import LOOKS, SIZE, Face, color_of
-from .link import LinkError, open_link
+from .link import CardError, LinkError, open_link
 from .moves import Move, from_recording
 from .reflexes import HELD, REFLEXES, Reflex, falling
 
@@ -32,6 +32,8 @@ FPS = 30
 RETRY = 2.0                 # seconds between tries to reach a robot that went away
 FREE = 1.0                  # so long after somebody moved the joints, they may answer to what it notices
 RECORD_SECONDS = 300.0
+CLIP_SECONDS = 5.0              # of a clip that goes to the card, to see it
+CARD_MS = 5000                  # for how long a clip shows an icon and some words
 PICTURE_FRAMES = 300            # 50 MB
 PICTURE_PIXELS = 40_000_000
 WHERE = re.compile(r"auto|usb|loopback|usb:[0-9a-fA-F]{1,4}:[0-9a-fA-F]{1,4}")
@@ -41,6 +43,7 @@ class Picture:
     """An image for the display, still or animated, cut square and scaled to 240x240."""
 
     def __init__(self, data: bytes):
+        self.data = data
         self.frames: list[np.ndarray] = []
         self.ends: list[float] = []
         t = 0.0
@@ -67,6 +70,15 @@ class Picture:
             return self.frames[0]
         i = int(np.searchsorted(self.ends, t % self.ends[-1], side="right"))
         return self.frames[min(i, len(self.frames) - 1)]
+
+
+class ClipPicture(Picture):
+    """The first seconds of a clip."""
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self.frames, milliseconds = clips.pictures_of(data, CLIP_SECONDS)
+        self.ends = (np.cumsum(milliseconds) / 1000).tolist()
 
 
 class Playing:
@@ -388,6 +400,60 @@ class Engine:
     def clear_picture(self) -> None:
         with self.lock:
             self.picture = None
+
+    # ------------------------------------------------- the card in its head
+
+    def _robot(self):
+        """The robot, to talk with it of its card. That may take seconds: the frames go on."""
+        with self.lock:
+            if self.link is None:
+                raise CardError("there is no robot", "no_robot")
+            return self.link
+
+    def card(self) -> dict:
+        """The card in the robot's head, in KB, and the clips on it. With no card, `note` says
+        why, in one of the page's words."""
+        try:
+            robot = self._robot()
+            return {"card": robot.card(), "clips": robot.clips(), "note": ""}
+        except CardError as e:
+            if not e.note:
+                raise
+            return {"card": None, "clips": [], "note": e.note}
+
+    def keep(self, clip: bytes, event: str | None, title: str, show: bool = False) -> str:
+        """Put a clip on the card, for when the robot notices something or, with no `event`, for
+        now and then; the name it gets. With `show`, the display shows how it begins."""
+        robot = self._robot()
+        name = clips.name_for(event, title, [c["name"] for c in robot.clips()])
+        if show:
+            picture = ClipPicture(clip)
+            with self.lock:
+                now = self.clock()
+                self.picture = picture, now, now + min(CLIP_SECONDS, picture.ends[-1])
+        robot.send_clip(name, clip)
+        return name
+
+    def sending(self) -> float | None:
+        """How much of the clip that keep() is sending has gone, 0 to 1."""
+        link = self.link
+        return None if link is None else link.sending
+
+    def forget(self, name: str) -> None:
+        """Take a clip off the card."""
+        self._robot().remove_clip(name)
+
+    def showing(self) -> bytes:
+        """What the display shows now, to keep it: the file of a picture, or else a clip."""
+        with self.lock:
+            picture, name, color = self.picture and self.picture[0], self.face.name, self.face.color
+        if isinstance(picture, Picture):
+            return picture.data
+        if isinstance(picture, Card):
+            return clips.from_pictures([picture.image], [CARD_MS])
+        return clips.from_expression(name, color)
+
+    # ------------------------------------------------------------- and moves
 
     def play(self, move: Move, loop: bool | None = None, start: float = 0.0) -> None:
         with self.lock:

@@ -34,6 +34,31 @@
  *                                     host sees every one
  *                      byte[29..31] = the acceleration forwards, to its left and up,
  *                                     int8 in 1/64 g. Standing still: 0, 0, 64
+ *
+ * Between two frames the host may also send a message, which the original firmware does
+ * not know; bcdDevice tells whether this one does (3.10 and later). It reads a status, as
+ * before a chunk, and then writes a single transfer, not as long as a chunk's and not a
+ * whole number of packets (some more bytes at its end do no harm). The numbers are
+ * little-endian:
+ *
+ *   "EBM1", what (1), 0 (1), a number (2), offset (4), total (4), size (4), 0 (4),
+ *   name (56, ends with a zero), and `size` bytes of data, 40960 at most
+ *
+ * The next thing it reads that begins with "EBA1" is the answer. In all it has from 64 to
+ * 480 bytes, never a whole number of packets:
+ *
+ *   "EBA1", what (1), result (1), the number (2), value 1 (4), value 2 (4), ...
+ *
+ *   ABOUT   value 1: the firmware's version, 0x00MMmmpp; value 2: what it can do
+ *           (EB_CAN_*); then the card's size and what is free of it, in KB (4 each; 0: no
+ *           card)
+ *   LIST    the clips on the card, from number `offset` on. Value 1: how many there are;
+ *           value 2: how many are here. Each: its bytes (4), what it answers to (1, enum
+ *           eb_event; 0: none), the length of its name (1) and its name
+ *   REMOVE  the clip `name`
+ *   WRITE   a piece of the clip `name`, which has `total` bytes: `size` of them, from
+ *           `offset` on. The pieces come in order; with the last one the clip is there,
+ *           instead of one that had the same name
  */
 #ifndef ELECTRONBOT_PROTOCOL_H_
 #define ELECTRONBOT_PROTOCOL_H_
@@ -87,6 +112,50 @@
 #define EB_STATUS_NO_MOTION   0x80
 #define EB_STATUS_EVENT_OFF   28
 #define EB_STATUS_ACCEL_OFF   29
+
+/* Messages, and their answers. */
+#define EB_FIRMWARE_VERSION   0x030100 /* 3.1.0 */
+#define EB_USB_BCD_DEVICE     0x0310
+#define EB_MESSAGE_MAGIC      "EBM1"
+#define EB_MESSAGE_WHAT_OFF   4
+#define EB_MESSAGE_NUMBER_OFF 6
+#define EB_MESSAGE_OFFSET_OFF 8
+#define EB_MESSAGE_TOTAL_OFF  12
+#define EB_MESSAGE_SIZE_OFF   16
+#define EB_MESSAGE_NAME_OFF   24
+#define EB_MESSAGE_NAME       56
+#define EB_MESSAGE_HEAD       80
+#define EB_MESSAGE_DATA       40960
+#define EB_ANSWER_MAGIC       "EBA1"
+#define EB_ANSWER_RESULT_OFF  5
+#define EB_ANSWER_VALUES_OFF  8
+#define EB_ANSWER_HEAD        16
+#define EB_ANSWER_LEAST       64
+#define EB_ANSWER_BYTES       480
+
+/* A clip in the answer to EB_MESSAGE_LIST. */
+#define EB_ENTRY_EVENT_OFF    4
+#define EB_ENTRY_LENGTH_OFF   5
+#define EB_ENTRY_NAME_OFF     6
+
+enum eb_message {
+	EB_MESSAGE_ABOUT = 1,
+	EB_MESSAGE_LIST = 2,
+	EB_MESSAGE_REMOVE = 3,
+	EB_MESSAGE_WRITE = 4,
+};
+
+enum eb_answer {
+	EB_ANSWER_OK = 0,
+	EB_ANSWER_UNKNOWN = 1,  /* this firmware cannot do that */
+	EB_ANSWER_WRONG = 2,    /* there cannot be such a name, or piece */
+	EB_ANSWER_NO_CARD = 3,
+	EB_ANSWER_NOT_FOUND = 4,
+	EB_ANSWER_FULL = 5,
+	EB_ANSWER_FAILED = 6,   /* the card did */
+};
+
+#define EB_CAN_SHOW_CLIPS     1
 
 /* Decoded extra-data block. */
 struct eb_extra_data {

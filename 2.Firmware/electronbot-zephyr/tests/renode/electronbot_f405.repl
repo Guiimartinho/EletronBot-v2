@@ -23,6 +23,13 @@ gpioPortB:
 gpioPortA:
     11 -> backlight@0
 
+// The microSD card's controller, with the slot empty until a test puts a card in it.
+// STM32F4SDIO.cs has to be included first. Streams 6 and 3 of DMA2 can serve it; the
+// firmware uses 6.
+sdmmc: SD.STM32F4SDIO @ sysbus 0x40012C00
+    IRQ -> nvic@49
+    DMAReceive -> dma2@6
+
 // No USB OTG HS model: report the core idle, as the STM32F4 model does for
 // OTG FS, so the ST HAL's reset loops finish; there is no host to enumerate.
 sysbus:

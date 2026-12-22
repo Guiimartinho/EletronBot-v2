@@ -19,6 +19,7 @@
 #include "protocol.h"
 #include "sensors.h"
 #include "servo_bus.h"
+#include "stacks.h"
 
 LOG_MODULE_REGISTER(eb_sensors, CONFIG_EB_LOG_LEVEL);
 
@@ -46,7 +47,7 @@ static struct eb_sensors_view view;
 static K_MUTEX_DEFINE(view_lock);
 static atomic_t moved_at, seen_at;
 
-static K_THREAD_STACK_DEFINE(stack, 1536);
+EB_STACK_DEFINE(stack, 1536);
 static struct k_thread thread;
 
 void eb_sensors_moved(bool seen)
@@ -228,7 +229,7 @@ void eb_sensors_start(void)
 	if (!motion.there && !hand.there) {
 		return;                 /* neither: nothing to read */
 	}
-	k_thread_create(&thread, stack, K_THREAD_STACK_SIZEOF(stack), run, NULL, NULL, NULL,
+	k_thread_create(&thread, stack, K_KERNEL_STACK_SIZEOF(stack), run, NULL, NULL, NULL,
 			CONFIG_EB_SENSES_PRIORITY, 0, K_NO_WAIT);
 	(void)k_thread_name_set(&thread, "sensors");
 }

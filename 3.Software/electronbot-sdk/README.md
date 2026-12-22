@@ -22,6 +22,7 @@ drives a robot that still runs the original firmware.
 | `src/eb_compat.c` | The original SDK's `AHK_*` functions, for programs written for it |
 | `tools/electronbot-cli.c` | `electronbot-cli`: checks the link to the robot and shows a test pattern |
 | `python/electronbot.py` | The Python binding (ctypes; nothing to compile) |
+| `python/ebclip.py` | Makes [clips](#clips) from pictures, animations and videos |
 | `udev/70-electronbot.rules` | Linux: lets the user open the robot without root |
 | `tests/` | The C tests (ctest) |
 | `cmake/` | libusb for Windows, built from its pinned source; a MinGW-w64 toolchain for cross-compiling |
@@ -129,6 +130,7 @@ with Robot() as bot:
   up by one with each, so two waves in a row are two. It also says whether somebody has the robot
   in their hands, how it leans, and whether the two sensors answer. `eb_loopback_notice()` has
   the emulated robot notice something.
+- `eb_get_firmware()` gives the version of this project's firmware, from 3.1 on.
 - The joints, in degrees, with the ranges the firmware moves them in. Left and
   right are the robot's own.
 
@@ -149,6 +151,39 @@ with Robot() as bot:
   the CAD model a closed one reaches into the head (by 2 mm at 180). This project's
   firmware sees to it; the original one does not, and neither does the SDK.
 
+### Clips
+
+A clip is a picture or an animation that the robot shows
+[by itself](../../2.Firmware/electronbot-zephyr/README.md#on-its-own), from the microSD card in its
+head. `ebclip.py` makes them, with numpy and pillow (and opencv-python, for videos):
+
+```bash
+python python/ebclip.py party.gif wave.ebc      # for when somebody waves
+electronbot-cli send wave.ebc
+```
+
+```python
+import ebclip
+from electronbot import Robot
+
+with Robot() as bot:
+    bot.send_clip("wave.ebc", ebclip.convert("party.gif"))
+    print(bot.clips())                    # [{"name": "wave.ebc", "size": 49058, "event": "wave"}]
+    print(bot.card())                     # {"size": 31162368, "free": 31162304}, in KB
+    bot.remove_clip("wave.ebc")
+```
+
+- The name says when the robot shows it: `wave.ebc`, `wave-2.ebc` and so on answer a wave, and
+  there is one like it for each thing it notices (`electronbot-cli senses` names them); any other
+  name is for now and then. It has up to 55 characters: letters without accents, digits, spaces and `_-.()`.
+- In C: `eb_send_clip()`, `eb_list_clips()`, `eb_remove_clip()` and `eb_get_card()`. They wait for
+  the robot. Another thread's frames go on meanwhile, and it can ask `eb_send_progress()`
+  how much has gone.
+- A video becomes 30 pictures a second and at most 1500 pictures, 50 seconds. One with much
+  movement takes about 2 MB for each second.
+- They need this project's firmware, 3.1 or later; with an older one, or the original, they return
+  `EB_ERR_NOT_SUPPORTED`, and with no card, `EB_ERR_NO_CARD`.
+
 ### Which robot
 
 `eb_connect(bot, where)`, `Robot(where)` and `electronbot-cli --robot where`
@@ -158,7 +193,7 @@ take:
 |---------|-----------|
 | `usb` | The first robot on USB (VID 0x1001, PID 0x8023) |
 | `usb:VVVV:PPPP` | The first USB device with this VID and PID (hex) |
-| `loopback` | A robot emulated inside the SDK. It answers like the firmware and keeps the last frame it got; no hardware |
+| `loopback` | A robot emulated inside the SDK. It answers like the firmware and keeps the last frame it got; no hardware. Its card, of 256 MB, is empty each time |
 | none | `$ELECTRONBOT_ROBOT` if it is set, otherwise `usb` |
 
 `$ELECTRONBOT_ROBOT` also points programs that cannot choose, such as those
@@ -167,15 +202,18 @@ written for the original SDK, at another robot.
 ### electronbot-cli
 
 ```text
-electronbot-cli check              one black frame, motors off; prints the measured joints
+electronbot-cli check              one black frame, motors off; prints the firmware's version and the joints
 electronbot-cli pattern [FRAMES]   colour bars with a moving line (150 frames by default)
 electronbot-cli senses [SECONDS]   what the robot notices, as it happens (30 s by default)
+electronbot-cli clips              what is on its card
+electronbot-cli send FILE [NAME]   puts a clip there, with its own name or this one
+electronbot-cli remove NAME        and takes one off
   --robot WHERE                    as above
   --enable                         motors on, holding every joint at 0 degrees
 ```
 
-It exits with 0 when the robot answered, 1 when a frame failed or, for `senses`, a
-sensor does not answer, and 2 when there is no robot.
+It exits with 0 when the robot did it, 1 when it could not (for `senses`, when a sensor
+does not answer), 2 when there is no robot, and 3 when the command makes no sense.
 
 ## Coming from the original SDK
 
@@ -195,16 +233,16 @@ sensor does not answer, and 2 when there is no robot.
 `ctest` runs:
 
 - `test_protocol`: the transfers of a frame, in the order and sizes of the
-  original SDK, and what happens when the robot is late, answers oddly, fails or
-  goes away;
+  original SDK, messages between the frames, and what happens when the robot is
+  late, answers oddly, fails or goes away;
 - `test_robot`: the robot handle against the emulated robot and against
   transports that hold, time out or disconnect;
 - `test_exports`: the shared library as programs load it, the `AHK_*` functions
   included;
 - `electronbot-cli` against the emulated robot.
 
-`python -m pytest 3.Software/electronbot-sdk` tests the Python binding against
-the real library: the one in `$ELECTRONBOT_SDK`, or else one it builds with
-CMake.
+`python -m pytest 3.Software/electronbot-sdk` tests the clips, and the Python
+binding against the real library: the one in `$ELECTRONBOT_SDK`, or else one it
+builds with CMake.
 
 [STATUS.md](STATUS.md) lists what is verified.

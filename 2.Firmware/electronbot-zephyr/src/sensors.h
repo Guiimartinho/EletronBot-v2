@@ -11,7 +11,7 @@
 #include "protocol.h"
 #include "senses.h"
 
-/* What the sensors said last, for the shell. */
+/* What the sensors said last. */
 struct eb_sensors_view {
 	bool gestures, motion;          /* the sensor answers */
 	float accel[3], rate[3];        /* g and degrees per second, in the robot's axes */
@@ -47,6 +47,11 @@ static inline void eb_sensors_moved(bool seen)
 static inline void eb_sensors_status(uint8_t status[EB_STATUS_BYTES])
 {
 	status[EB_STATUS_MISSING_OFF] |= EB_STATUS_NO_GESTURES | EB_STATUS_NO_MOTION;
+}
+
+static inline void eb_sensors_get(struct eb_sensors_view *out)
+{
+	*out = (struct eb_sensors_view){ 0 };
 }
 
 #endif

@@ -60,12 +60,57 @@ extern "C" {
 #define EB_STATUS_READ_BYTES  512
 
 /*
+ * Between two frames a program may also ask something of this project's
+ * firmware: a message and its answer (src/protocol.h there describes them).
+ * The original firmware does not know messages; bcdDevice tells.
+ */
+#define EB_RELEASE_MESSAGES   0x0310
+#define EB_MESSAGE_HEAD       80
+#define EB_MESSAGE_NAME       56    /* bytes of a name, with its end */
+#define EB_MESSAGE_DATA       40960
+#define EB_ANSWER_HEAD        16
+#define EB_ANSWER_LEAST       64
+#define EB_ANSWER_MOST        480
+
+enum eb_message_kind {
+	EB_MESSAGE_ABOUT = 1,
+	EB_MESSAGE_LIST = 2,
+	EB_MESSAGE_REMOVE = 3,
+	EB_MESSAGE_WRITE = 4,
+};
+
+enum eb_answer_result {
+	EB_ANSWER_OK = 0,
+	EB_ANSWER_UNKNOWN = 1,
+	EB_ANSWER_WRONG = 2,
+	EB_ANSWER_NO_CARD = 3,
+	EB_ANSWER_NOT_FOUND = 4,
+	EB_ANSWER_FULL = 5,
+	EB_ANSWER_FAILED = 6,
+};
+
+struct eb_message {
+	int what;                /* enum eb_message_kind */
+	uint32_t offset, total;
+	const char *name;        /* or NULL */
+	const uint8_t *data;     /* `size` bytes, EB_MESSAGE_DATA at most */
+	size_t size;
+};
+
+struct eb_answer {
+	int result;              /* enum eb_answer_result */
+	size_t len;
+	uint8_t bytes[EB_STATUS_READ_BYTES];   /* all of it, from "EBA1" on */
+};
+
+/*
  * How the protocol reaches the robot. Each call returns EB_OK or an
  * EB_ERR_* code; EB_ERR_TIMEOUT when nothing came within `timeout_ms`.
  *   read   one bulk IN transfer on 0x81 of at most `size` bytes; `got` is
  *          how many arrived
  *   write  one bulk OUT transfer on 0x01 of all `len` bytes
  *   close  release the robot; `ctx` is not used after
+ * `release` is the robot's bcdDevice, 0 if there is none.
  */
 struct eb_transport {
 	const char *name;
@@ -73,17 +118,21 @@ struct eb_transport {
 	int (*write)(void *ctx, const uint8_t *data, size_t len, unsigned int timeout_ms);
 	void (*close)(void *ctx);
 	void *ctx;
+	unsigned int release;
 };
 
 struct eb_timing {
 	unsigned int status_timeout_ms;  /* one status read */
 	unsigned int status_attempts;    /* reads before giving up on a status */
 	unsigned int write_timeout_ms;   /* one write */
+	unsigned int answer_timeout_ms;  /* one read of an answer */
+	unsigned int answer_attempts;
 };
 
 /* The original SDK read the status with 100 ms timeouts, forever; here it
- * gives up after 2 s, so a robot that went quiet does not hang the program. */
-#define EB_TIMING_DEFAULT { 100, 20, 1000 }
+ * gives up after 2 s, so a robot that went quiet does not hang the program.
+ * An answer may have to wait for a slow card. */
+#define EB_TIMING_DEFAULT { 100, 20, 1000, 1000, 10 }
 
 /* Send chunk `chunk` (0 to 3) of `frame` with `extra`. `status` gets the
  * status block read before it. */
@@ -95,6 +144,18 @@ int eb_protocol_send_chunk(const struct eb_transport *t, const uint8_t *frame, i
 int eb_protocol_send_frame(const struct eb_transport *t, const uint8_t *frame,
 			   const uint8_t extra[EB_EXTRA_BYTES], uint8_t status[EB_STATUS_BYTES],
 			   const struct eb_timing *timing);
+
+/* Send a message, for a robot whose `release` is EB_RELEASE_MESSAGES or later,
+ * and get its answer, which has the same `number`. */
+int eb_protocol_ask(const struct eb_transport *t, const struct eb_message *message, uint16_t number,
+		    struct eb_answer *answer, const struct eb_timing *timing);
+
+/* The little-endian numbers of messages and answers. */
+uint32_t eb_get_le32(const uint8_t *p);
+void eb_put_le32(uint8_t *p, uint32_t value);
+
+/* Value 1, 2... of an answer; 0 if it has not that many. */
+uint32_t eb_answer_value(const struct eb_answer *answer, int which);
 
 /* Write the enable flag and six angles to an extra block (bytes 0 to 24). */
 void eb_extra_pack(uint8_t extra[EB_EXTRA_BYTES], const float joints[EB_JOINT_COUNT], int enable);

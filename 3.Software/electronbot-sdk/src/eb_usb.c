@@ -156,6 +156,7 @@ int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, s
 	libusb_device_handle *handle = NULL;
 	struct usb_link *u;
 	ssize_t count;
+	unsigned int release = 0;
 	int iface = -1;
 	int r;
 
@@ -173,6 +174,7 @@ int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, s
 		if (libusb_get_device_descriptor(list[i], &desc) == LIBUSB_SUCCESS &&
 		    desc.idVendor == vid && desc.idProduct == pid) {
 			dev = list[i];
+			release = desc.bcdDevice;
 		}
 	}
 	if (dev == NULL) {
@@ -230,6 +232,7 @@ int eb_usb_open(struct eb_transport *t, uint16_t vid, uint16_t pid, char *err, s
 	t->write = usb_write;
 	t->close = usb_close;
 	t->ctx = u;
+	t->release = release;
 	return EB_OK;
 
 fail:

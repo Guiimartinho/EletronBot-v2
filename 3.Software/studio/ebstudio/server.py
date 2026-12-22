@@ -15,24 +15,29 @@ import io
 import ipaddress
 import json
 import logging
+import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 from PIL import Image
 
-from . import __version__, joints
+from . import __version__, clips, joints
 from .apps import Apps
 from .door import Door
 from .engine import Engine
 from .faces import LOOKS, Face
+from .link import CardError
 from .moves import Library, Move, MoveError
+from .reflexes import REFLEXES
 
 log = logging.getLogger("ebstudio")
 
 WEB = Path(__file__).with_name("web")
 LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
 MAX_UPLOAD = 24 * 1024 * 1024
+MAX_CLIP = 512 * 1024 * 1024        # a telephone's videos are large
 COOKIE = "ebstudio_key"
 HERE_ONLY = {"app", "door"}         # commands for this computer only
 # Everything the page uses comes from the Studio itself.
@@ -52,7 +57,9 @@ class Studio:
         self.fresh: asyncio.Condition | None = None
         self.png: tuple[int, bytes] = (-1, b"")
         self.portraits: dict[str, bytes] = {}
-        self.moves_changed = 0
+        self.moves_changed = self.clips_changed = 0
+        self.keeping = threading.Lock()                             # a clip on its way to the robot's card
+        self.closing = threading.Event()
         self.preview: tuple[int, bytes] = (0, b"")
         engine.reacts = self.apps.settings.of("senses").get("react") != "off"
         self.commands = {
@@ -87,7 +94,7 @@ class Studio:
         if run is None:
             raise ValueError(f"no command {name!r} (there are: {', '.join([*self.commands, 'door'])})")
         if name == "app":                   # it may wait for a program to end
-            return await asyncio.get_running_loop().run_in_executor(None, run, args)
+            return await _aside(run, args)
         return run(args)
 
     async def _open_or_close(self, a: dict) -> None:
@@ -135,8 +142,10 @@ class Studio:
         self.apps.switch(_text(a, "name"), bool(a.get("on")), chosen)
 
     def state(self, here: bool) -> dict:
-        """The robot's state and, for this computer only, what goes on around it."""
-        return {**self.engine.state(), "here": here, "apps": self.apps.state() if here else {}, "door": self.door.url if here else ""}
+        """The robot's state and, for this computer only, what goes on around it. `clip`: how
+        much of one has gone to the robot's card, while one is on its way."""
+        return {**self.engine.state(), "clip": (self.engine.sending() or 0.0) if self.keeping.locked() else None,
+                "here": here, "apps": self.apps.state() if here else {}, "door": self.door.url if here else ""}
 
     def _find(self, name: str) -> Move:
         try:
@@ -172,6 +181,9 @@ class Studio:
             web.get("/api/moves/{name}", self._move_get),
             web.put("/api/moves/{name}", self._move_put),
             web.delete("/api/moves/{name}", self._move_delete),
+            web.get("/api/clips", self._clips),
+            web.post("/api/clips", self._clip_add),
+            web.delete("/api/clips/{name}", self._clip_delete),
             web.post("/api/{command}", self._post),
             web.static("/web", WEB),
         ])
@@ -197,9 +209,10 @@ class Studio:
 
     async def _shutdown(self, app) -> None:
         self.engine.on_frame = None
+        self.closing.set()
         for ws in list(self.clients):
             await ws.close(code=1001, message=b"the Studio is closing")
-        await asyncio.get_running_loop().run_in_executor(None, self.apps.close)
+        await _aside(self.apps.close)
 
     # ------------------------------------------------------ who may use it
 
@@ -225,6 +238,8 @@ class Studio:
             if e.status < 400:
                 raise
             return _json({"error": e.text or e.reason}, e.status)
+        except CardError as e:
+            return _json({"error": str(e), "note": e.note}, 400)
         except (ValueError, MoveError) as e:
             return _json({"error": str(e)}, 400)
         if not response.prepared:
@@ -252,7 +267,7 @@ class Studio:
         data = await request.read()
         seconds = float(request.query["seconds"]) if "seconds" in request.query else None
         # Decoding a long animation takes a moment: not on the server's thread.
-        await asyncio.get_running_loop().run_in_executor(None, self.engine.show_picture, data, seconds)
+        await _aside(self.engine.show_picture, data, seconds)
         return _json({"ok": True})
 
     async def _preview(self, request) -> web.Response:
@@ -304,6 +319,46 @@ class Studio:
         self.moves_changed += 1
         return _json({"ok": True})
 
+    async def _clips(self, request) -> web.Response:
+        return _json(await _aside(self.engine.card))
+
+    async def _clip_add(self, request) -> web.Response:
+        """Put a clip on the robot's card, from the picture, the animation, the video or the
+        clip in the body; without one, from what the display shows."""
+        event, title = request.query.get("event") or None, request.query.get("title", "")
+        if event is not None and event not in REFLEXES:
+            raise ValueError(f"it does not notice {event!r} (it does: {', '.join(REFLEXES)})")
+        with tempfile.TemporaryDirectory(prefix="ebstudio-", ignore_cleanup_errors=True) as folder:
+            path, size = Path(folder) / "file", 0
+            with path.open("wb") as file:
+                async for piece in request.content.iter_chunked(1 << 20):
+                    size += len(piece)
+                    if size > MAX_CLIP:
+                        raise web.HTTPRequestEntityTooLarge(MAX_CLIP, size, text="the file is too large")
+                    file.write(piece)
+            return _json({"name": await _aside(self._keep, path, bool(size), event, title)})
+
+    def _keep(self, path: Path, given: bool, event: str | None, title: str) -> str:
+        """One at a time, and not on the server's thread: it may take minutes."""
+        with self.keeping:
+            if self.closing.is_set():
+                raise ValueError("the Studio is closing")
+            clip = b""
+            if not given:
+                clip = self.engine.showing()
+                if not clips.is_clip(clip):         # the file of a picture
+                    path.write_bytes(clip)
+            if not clips.is_clip(clip):
+                clip = clips.from_file(path, self.closing)
+            name = self.engine.keep(clip, event, title, show=given)
+        self.clips_changed += 1
+        return name
+
+    async def _clip_delete(self, request) -> web.Response:
+        await _aside(self.engine.forget, request.match_info["name"])
+        self.clips_changed += 1
+        return _json({"ok": True})
+
     def _png(self) -> bytes:
         """The display's image, encoded once per frame however many are watching."""
         frame, image = self.engine.display()
@@ -315,8 +370,8 @@ class Studio:
 
     async def _socket(self, request) -> web.StreamResponse:
         """Out: {"type": "info"}, then {"type": "state"} and the display as a PNG at every
-        frame, a camera's preview as a JPEG, and {"type": "moves"} when they change. In: {"do": COMMAND, ...}, with an
-        optional "id" that comes back in {"type": "done"}."""
+        frame, a camera's preview as a JPEG, and {"type": "moves"} or {"type": "clips"} when they change.
+        In: {"do": COMMAND, ...}, with an optional "id" that comes back in {"type": "done"}."""
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 * 1024 * 1024)
         await ws.prepare(request)
         here = _here(request)
@@ -348,7 +403,7 @@ class Studio:
     async def _send_frames(self, ws, here: bool) -> None:
         """The newest frame each time. One that reads slowly misses some, and delays nobody.
         A camera's picture stays on this computer (`here`)."""
-        shown, moves, preview = b"", self.moves_changed, self.preview[0]
+        shown, moves, kept, preview = b"", self.moves_changed, self.clips_changed, self.preview[0]
         try:
             while not ws.closed:
                 async with self.fresh:
@@ -364,11 +419,19 @@ class Studio:
                 if moves != self.moves_changed:
                     moves = self.moves_changed
                     await ws.send_json({"type": "moves", "moves": self.moves()})
+                if kept != self.clips_changed:
+                    kept = self.clips_changed
+                    await ws.send_json({"type": "clips"})
         except (ConnectionError, RuntimeError):
             pass                            # it went away
 
 
 # ---------------------------------------------------------------- helpers
+
+
+async def _aside(run, *args):
+    """Run something slow on another thread, while the server goes on."""
+    return await asyncio.get_running_loop().run_in_executor(None, run, *args)
 
 
 def _encode(image) -> bytes:

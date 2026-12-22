@@ -1,6 +1,7 @@
 /*
  * ElectronBot head board: STM32F405RGT6, 8 MHz crystal, GC9A01 LCD on SPI1,
- * six ServoDrive boards on I2C1, USB high speed through a USB3300 ULPI PHY.
+ * six ServoDrive boards on I2C1, a microSD card, USB high speed through a USB3300
+ * ULPI PHY.
  *
  * Pins, clocks and DMA follow the original firmware's CubeMX project
  * (legacy/2.Firmware/ElectronBot-fw/ElectronBot-fw.ioc).
@@ -19,7 +20,7 @@
 		zephyr,shell-uart = &usart1;
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
-		zephyr,ccm = &ccm0;
+		zephyr,dtcm = &ccm0;
 	};
 
 	aliases {
@@ -115,6 +116,19 @@ eb_servo_i2c: &i2c1 {
 		reg = <0x73>;
 		zephyr,deferred-init;
 	};
+};
+
+/* The microSD card, 4 bits at 24 MHz. DMA2 stream 6 channel 4 both ways: stream 3, the other
+ * one that can, is the display's. No line says whether there is a card. */
+&sdmmc1 {
+	pinctrl-0 = <&sdio_d0_pc8 &sdio_d1_pc9 &sdio_d2_pc10 &sdio_d3_pc11
+		     &sdio_ck_pc12 &sdio_cmd_pd2>;
+	pinctrl-names = "default";
+	dmas = <&dma2 6 4 0x30000 0x00>;
+	dma-names = "txrx";
+	bus-width = <4>;
+	disk-name = "SD";
+	status = "okay";
 };
 
 /* USB OTG HS with the external ULPI PHY (bits 29 and 30 of AHB1ENR:

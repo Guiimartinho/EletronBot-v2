@@ -80,6 +80,11 @@ int host_get_descriptor(uint8_t type, uint8_t index, uint16_t lang,
 	return ret;
 }
 
+int host_configure(uint8_t configuration)
+{
+	return usbh_req_set_cfg(udev, configuration);
+}
+
 int host_vendor_in(uint8_t request, uint16_t value, uint16_t index,
 		   uint8_t *out, size_t size, size_t *len)
 {

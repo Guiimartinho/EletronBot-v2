@@ -71,7 +71,7 @@ export class Api extends EventTarget {
       body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? response.statusText);
+    if (!response.ok) throw Object.assign(new Error(data.error ?? response.statusText), { note: data.note });
     return data;
   }
 }

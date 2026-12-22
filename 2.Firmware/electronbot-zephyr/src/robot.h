@@ -20,11 +20,12 @@ struct eb_robot {
 	float angle[EB_JOINT_COUNT];       /* model angles sent to the host */
 	bool online[EB_JOINT_COUNT];       /* the servo answered last time */
 	uint32_t bus_errors;
+	int64_t heard;                     /* when the host last sent something, */
+	uint32_t hold_ms;                  /* and how long to wait for more; 0: for ever */
+	bool alone;                        /* no program has it */
 #ifdef CONFIG_EB_SAFETY
 	struct eb_motion motion;           /* where the servos are told to be */
 	int64_t updated;                   /* when the joints last moved on */
-	int64_t heard;                     /* when the host last sent something */
-	uint32_t hold_ms;                  /* how long to wait for it; 0: for ever */
 	bool moving;                       /* some joint has not arrived */
 	bool parking;                      /* on the way to rest, with no host */
 	bool parked;                       /* there, with the motors off */
@@ -44,12 +45,15 @@ void eb_robot_apply_extra(struct eb_robot *r, const uint8_t extra[EB_EXTRA_BYTES
  * as fast as they may, and read their angles back. */
 void eb_robot_update_joints(struct eb_robot *r);
 
-/* Between the host's transfers: move the joints on if no frame did, and go to
- * rest when the host has been quiet for too long. Call it again within the
- * milliseconds it returns. */
+/* Between the host's transfers: move the joints on if no frame did, and when
+ * the host has been quiet for too long, take it for gone. Call it again within
+ * the milliseconds it returns. */
 uint32_t eb_robot_tick(struct eb_robot *r);
 
-/* No program can be holding the robot any more: go to rest now. */
+/* The program that has the robot is still there, though it sends no frame now. */
+void eb_robot_host_waits(struct eb_robot *r);
+
+/* No program has the robot any more: go to rest now. */
 void eb_robot_host_gone(struct eb_robot *r);
 
 /* The 32 bytes sent to the host before each chunk: byte 0 is 0, bytes 1..24

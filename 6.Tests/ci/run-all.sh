@@ -141,10 +141,12 @@ stage_zephyr() {
 				--title "ElectronBot firmware" "$out/firmware.info" --output-directory "$out/coverage" &&
 			lcov --summary "$out/firmware.info" 2>&1 | tee "$out/summary.txt"
 	fi
-	# What the emulated LCD showed at the end of the head test.
-	local ppm
-	ppm=$(find "$tw" -name lcd_frame.ppm -size +1k | head -1)
-	[ -n "$ppm" ] && python3 "$REPO/6.Tests/ci/report.py" lcd "$ppm" "$out/lcd_frame.png"
+	# What the emulated LCD showed at the end of the head test, and the robot's own faces.
+	local picture ppm
+	for picture in lcd_frame robot_faces; do
+		ppm=$(find "$tw" -name $picture.ppm -size +1k | head -1)
+		[ -n "$ppm" ] && python3 "$REPO/6.Tests/ci/report.py" lcd "$ppm" "$out/$picture.png"
+	done
 	return $rc
 }
 
@@ -171,12 +173,14 @@ stage_builds() {
 }
 
 stage_renode() {
-	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf
+	local out=$REPORTS/renode elf=$WORK/build/head/zephyr/zephyr.elf card=$WORK/card
 	rm -rf "$out" && mkdir -p "$out"
 	[ -f "$elf" ] || { echo "no head ELF: run the builds stage first"; return 1; }
+	python3 "$HEAD_APP/tests/card/make_card.py" "$card" || return 1
 	# The renode-test wrapper always puts its results in the current folder.
 	cd "$out" || return 1
-	renode-test --variable "ELF:$elf" "$HEAD_APP/tests/renode/head.robot"
+	renode-test -j 2 --variable "ELF:$elf" --variable "CARD:$card/card.img" \
+		"$HEAD_APP/tests/renode/head.robot" "$HEAD_APP/tests/renode/card.robot"
 }
 
 stage_report() {

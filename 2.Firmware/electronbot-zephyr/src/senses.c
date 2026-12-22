@@ -8,6 +8,16 @@
 
 #include "senses.h"
 
+const char *eb_senses_name(enum eb_event event)
+{
+	static const char *const names[EB_EVENTS] = {
+		"nothing", "up", "down", "left", "right", "near", "away", "clockwise",
+		"counterclockwise", "wave", "picked_up", "put_down", "shaken",
+	};
+
+	return names[event];
+}
+
 /* ------------------------------------------------------------- the hand */
 
 /* The sensor's flags (zephyr/drivers/sensor/paj7620.h), which are in the order of our events. */

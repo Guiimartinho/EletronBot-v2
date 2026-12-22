@@ -9,6 +9,9 @@
  *   eb servo config <joint> <item> <value>
  *        item: id (new joint number 1-6), kp, ki, kv, kd, torque, init
  *   eb lcd fill <rrggbb>               fill the LCD (with no host streaming)
+ *   eb face [name]                     the robot's own face, or one of its expressions
+ *   eb card [event]                    the microSD card, or a clip of it: what the robot
+ *                                      answers to an event, or "other"
  *   eb watchdog                        stop feeding the watchdog: the chip
  *                                      restarts after CONFIG_EB_WATCHDOG_MS
  *
@@ -23,11 +26,13 @@
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 
+#include "card.h"
 #include "display.h"
 #include "joints.h"
 #include "protocol.h"
 #include "sensors.h"
 #include "servo_bus.h"
+#include "solo.h"
 #include "stream.h"
 #include "watchdog.h"
 
@@ -75,10 +80,6 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 }
 
 #ifdef CONFIG_EB_SENSES
-static const char *const event_names[EB_EVENTS] = {
-	"nothing", "up", "down", "left", "right", "near", "away", "clockwise", "counterclockwise",
-	"wave", "picked up", "put down", "shaken",
-};
 
 static int cmd_senses(const struct shell *sh, size_t argc, char **argv)
 {
@@ -90,7 +91,7 @@ static int cmd_senses(const struct shell *sh, size_t argc, char **argv)
 	eb_sensors_get(&v);
 	shell_print(sh, "gesture sensor: %s, motion sensor: %s", v.gestures ? "ok" : "no answer",
 		    v.motion ? "ok" : "no answer");
-	shell_print(sh, "last event: %s (number %u)%s", event_names[s->event], s->count,
+	shell_print(sh, "last event: %s (number %u)%s", eb_senses_name(s->event), s->count,
 		    s->held ? ", in somebody's hands" : "");
 	if (v.motion) {
 		shell_print(sh, "acceleration %.2f forwards, %.2f left, %.2f up (g)",
@@ -227,6 +228,125 @@ static int cmd_servo_config(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+#ifdef CONFIG_EB_LIFE
+
+static int no_host(const struct shell *sh)
+{
+	const struct eb_robot *r = eb_stream_robot();
+
+	if (r == NULL || !r->alone) {
+		shell_error(sh, "a program on the PC has the display");
+		return -EBUSY;
+	}
+	return 0;
+}
+
+static int cmd_face(const struct shell *sh, size_t argc, char **argv)
+{
+	struct eb_solo_view v;
+	int look = 0;
+
+	if (no_host(sh) != 0) {
+		return -EBUSY;
+	}
+	if (argc > 1) {
+		while (look < EB_LOOKS && strcmp(argv[1], eb_look_name(look)) != 0) {
+			look++;
+		}
+		if (look == EB_LOOKS) {
+			shell_fprintf(sh, SHELL_ERROR, "expressions:");
+			for (look = 0; look < EB_LOOKS; look++) {
+				shell_fprintf(sh, SHELL_ERROR, " %s", eb_look_name(look));
+			}
+			shell_fprintf(sh, SHELL_ERROR, "\n");
+			return -EINVAL;
+		}
+		eb_solo_show(look);
+		k_msleep(500);
+	}
+	eb_solo_get(&v);
+	shell_print(sh, "%s%s: %u pictures, the last one drawn in %u us",
+		    eb_look_name(v.face->look), v.dark ? " (display off)" : "", v.pictures, v.draw_us);
+	return 0;
+}
+
+#ifdef CONFIG_EB_CARD
+
+/* What the card's clips are for. */
+static const char *kind(int event)
+{
+	return event == EB_EVENT_NONE ? "other" : eb_senses_name(event);
+}
+
+static int cmd_card(const struct shell *sh, size_t argc, char **argv)
+{
+	struct eb_card_view v;
+
+	eb_card_get(&v);
+	if (argc > 1 && strcmp(argv[1], "test") == 0) {
+		uint32_t write_us, read_us;
+		int ret = eb_card_test(&write_us, &read_us);
+
+		if (ret != 0) {
+			shell_error(sh, ret == -ENODEV ? "no card, or not one with a FAT file system" :
+				    ret == -EILSEQ ? "the card does not give back what it is given" :
+				    "the card does not take it (%d)", ret);
+			return ret;
+		}
+		shell_print(sh, "ok: %u KB written at %u KB/s, and read back at %u KB/s",
+			    EB_CARD_TEST_KB, EB_CARD_TEST_KB * 1000000 / MAX(write_us, 1),
+			    EB_CARD_TEST_KB * 1000000 / MAX(read_us, 1));
+		return 0;
+	}
+	if (argc > 1) {
+		int event = 0;
+
+		while (event < EB_EVENTS && strcmp(argv[1], kind(event)) != 0) {
+			event++;
+		}
+		if (event == EB_EVENTS || v.clips[event] == 0) {
+			shell_error(sh, "no such clip");
+			return -ENOENT;
+		}
+		if (no_host(sh) != 0) {
+			return -EBUSY;
+		}
+		eb_solo_play(event);
+		return 0;
+	}
+	if (!v.mounted) {
+		shell_print(sh, "no card, or not one with a FAT file system");
+		return 0;
+	}
+	shell_print(sh, "a card of %u MB, %u MB free; its clips:", v.size_kb / 1024,
+		    v.free_kb / 1024);
+	for (int i = 0; i < EB_EVENTS; i++) {
+		if (v.clips[i] != 0) {
+			shell_print(sh, "%s: %u", kind(i), v.clips[i]);
+		}
+	}
+	if (v.read_us != 0) {
+		shell_print(sh, "the last one: %u KB at %u KB/s", v.read / 1024,
+			    (uint32_t)((uint64_t)v.read * 1000000 / 1024 / v.read_us));
+	}
+	return 0;
+}
+
+#endif
+
+/* The face is drawn all the time, so it is the one that fills the display. */
+static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	if (no_host(sh) != 0) {
+		return -EBUSY;
+	}
+	eb_solo_fill(strtoul(argv[1], NULL, 16));
+	return 0;
+}
+
+#else
+
 static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
 {
 	static uint8_t line[EB_LCD_W * EB_BYTES_PER_PIXEL];
@@ -251,6 +371,8 @@ static int cmd_lcd_fill(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+#endif
+
 SHELL_STATIC_SUBCMD_SET_CREATE(eb_servo_cmds,
 	SHELL_CMD_ARG(get, NULL, "<joint>", cmd_servo_get, 2, 0),
 	SHELL_CMD_ARG(set, NULL, "<joint> <degrees>", cmd_servo_set, 3, 0),
@@ -268,6 +390,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(eb_cmds,
 	SHELL_COND_CMD(CONFIG_EB_SENSES, senses, NULL, "The gesture and motion sensors", cmd_senses),
 	SHELL_CMD(servo, &eb_servo_cmds, "Servo bus", NULL),
 	SHELL_CMD(lcd, &eb_lcd_cmds, "LCD", NULL),
+	SHELL_COND_CMD_ARG(CONFIG_EB_LIFE, face, NULL, "[expression]", cmd_face, 1, 1),
+	SHELL_COND_CMD_ARG(CONFIG_EB_CARD, card, NULL, "[event|other|test]", cmd_card, 1, 1),
 	SHELL_CMD(watchdog, NULL, "Stop feeding the watchdog, to see it restart the chip",
 		  cmd_watchdog),
 	SHELL_SUBCMD_SET_END);

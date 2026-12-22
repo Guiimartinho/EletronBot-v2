@@ -29,11 +29,14 @@ struct gc9a01_emul_state {
 	uint16_t x, y;
 	uint8_t pixel_byte;
 	uint8_t madctl, colmod;
-	uint8_t current;                                 /* last command */
+	uint8_t current;                                 /* last command, */
+	uint8_t params[4];                               /* its first parameters, */
+	size_t param_count;                              /* and how many came */
 	uint32_t ramwr, ramwrc;                          /* 0x2C and 0x3C */
 	uint32_t pixel_bytes;
 	uint32_t deselected_writes;                      /* traffic with CS released */
 	uint32_t writes_in_reset;                        /* traffic with RST asserted */
+	bool real_time;                                  /* pixels take as long as at 42 MHz */
 };
 
 struct gc9a01_emul_state *gc9a01_emul(void);

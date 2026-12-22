@@ -1,15 +1,19 @@
 /*
- * electronbot-cli: check the link to the robot and show a test pattern on
- * its display, with nothing else installed. The motors stay off unless
- * --enable is given, and then the joints are only held at 0 degrees.
+ * electronbot-cli: check the link to the robot, show a test pattern on its
+ * display and look after the clips on its microSD card, with nothing else
+ * installed. The motors stay off unless --enable is given, and then the
+ * joints are only held at 0 degrees.
  *
  *   electronbot-cli [--robot WHERE] check
  *   electronbot-cli [--robot WHERE] [--enable] pattern [FRAMES]
  *   electronbot-cli [--robot WHERE] senses [SECONDS]
+ *   electronbot-cli [--robot WHERE] clips
+ *   electronbot-cli [--robot WHERE] send FILE [NAME]
+ *   electronbot-cli [--robot WHERE] remove NAME
  *
  * WHERE as for eb_connect(): usb (the default), usb:VVVV:PPPP, loopback.
- * Exit status: 0 done, 1 a frame failed or a sensor does not answer, 2 no
- * robot, 3 bad arguments.
+ * Exit status: 0 done, 1 the robot could not do it or a sensor does not
+ * answer, 2 no robot, 3 bad arguments.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +100,14 @@ static void print_bits(const char *what, int bits)
 	printf("\n");
 }
 
+/* "picked_up" as "picked up". */
+static void print_event(int event)
+{
+	for (const char *c = eb_event_name(event); *c != '\0'; c++) {
+		putchar(*c == '_' ? ' ' : *c);
+	}
+}
+
 /* Whether both sensors answer. */
 static int print_sensors(int sensors)
 {
@@ -108,7 +120,11 @@ static int print_sensors(int sensors)
 static void print_health(eb_robot *bot)
 {
 	int blocked, missing, sensors;
+	int major, minor, patch;
 
+	if (eb_get_firmware(bot, &major, &minor, &patch) == EB_OK) {
+		printf("firmware %d.%d.%d\n", major, minor, patch);
+	}
 	/* The original firmware says nothing of this. */
 	if (eb_get_health(bot, &blocked, &missing, NULL) == EB_OK) {
 		print_bits("servos that do not answer", missing);
@@ -225,9 +241,7 @@ static int run_senses(eb_robot *bot, int seconds)
 			before = count;
 			seen++;
 			printf("  %.1f s: ", t);
-			for (const char *c = eb_event_name(event); *c != '\0'; c++) {
-				putchar(*c == '_' ? ' ' : *c);
-			}
+			print_event(event);
 			printf("%s\n", held ? " (in somebody's hands)" : "");
 		} else if (r == EB_OK && t - said >= 2.0) {
 			said = t;       /* to see which way is up */
@@ -244,22 +258,152 @@ static int run_senses(eb_robot *bot, int seconds)
 	return sensors ? 0 : 1;
 }
 
+static int failed(eb_robot *bot, int r)
+{
+	printf("FAIL: %s: %s\n", eb_strerror(r), eb_last_error(bot));
+	return 1;
+}
+
+/* The clips on the robot's card. */
+static int run_clips(eb_robot *bot)
+{
+	struct eb_clip *clips = NULL;
+	uint32_t size_kb, free_kb;
+	int r = eb_get_card(bot, &size_kb, &free_kb);
+	int all = 0;
+
+	if (r == EB_OK) {
+		printf("a card of %.1f MB, %.1f MB free\n", size_kb / 1024.0, free_kb / 1024.0);
+		all = r = eb_list_clips(bot, NULL, 0);
+	}
+	if (all > 0) {
+		clips = calloc((size_t)all, sizeof(*clips));
+		r = clips == NULL ? EB_ERR_NO_MEMORY : eb_list_clips(bot, clips, all);
+	}
+	if (r < 0) {
+		free(clips);
+		return failed(bot, r);
+	}
+	for (int i = 0; i < all && i < r; i++) {
+		printf("  %-32s %8.1f KB  ", clips[i].name, clips[i].size / 1024.0);
+		if (clips[i].event == EB_EVENT_NONE) {
+			printf("now and then\n");
+		} else {
+			print_event(clips[i].event);
+			printf("\n");
+		}
+	}
+	printf("%d clip%s\n", r, r == 1 ? "" : "s");
+	free(clips);
+	return 0;
+}
+
+/* The whole of a file, or NULL. */
+static uint8_t *read_file(const char *path, size_t *size)
+{
+	FILE *f = fopen(path, "rb");
+	uint8_t *data = NULL;
+	long end;
+
+	if (f == NULL) {
+		return NULL;
+	}
+	if (fseek(f, 0, SEEK_END) == 0 && (end = ftell(f)) > 0 && fseek(f, 0, SEEK_SET) == 0) {
+		*size = (size_t)end;
+		data = malloc(*size);
+		if (data != NULL && fread(data, 1, *size, f) != *size) {
+			free(data);
+			data = NULL;
+		}
+	}
+	fclose(f);
+	return data;
+}
+
+/* Put a clip on the robot's card, with its file's name if there is no other. */
+static int run_send(eb_robot *bot, const char *path, const char *name)
+{
+	size_t size = 0;
+	uint8_t *data = read_file(path, &size);
+	double start = now();
+	double seconds;
+	int r;
+
+	if (data == NULL) {
+		printf("FAIL: cannot read %s\n", path);
+		return 1;
+	}
+	if (name == NULL) {
+		name = path;
+		for (const char *c = path; *c != '\0'; c++) {
+			if (*c == '/' || *c == '\\') {
+				name = c + 1;
+			}
+		}
+	}
+	r = eb_send_clip(bot, name, data, size);
+	free(data);
+	if (r != EB_OK) {
+		return failed(bot, r);
+	}
+	seconds = now() - start;
+	printf("ok: %s, %.1f KB", name, size / 1024.0);
+	if (seconds > 0.05) {
+		printf(" in %.1f s", seconds);
+	}
+	printf("\n");
+	return run_clips(bot);
+}
+
+static int run_remove(eb_robot *bot, const char *name)
+{
+	int r = eb_remove_clip(bot, name);
+
+	if (r != EB_OK) {
+		return failed(bot, r);
+	}
+	printf("ok: %s is gone\n", name);
+	return run_clips(bot);
+}
+
 static int usage(void)
 {
 	fprintf(stderr,
 		"usage: electronbot-cli [--robot WHERE] [--enable] check\n"
 		"       electronbot-cli [--robot WHERE] [--enable] pattern [FRAMES]\n"
 		"       electronbot-cli [--robot WHERE] senses [SECONDS]\n"
-		"WHERE: usb (default), usb:VVVV:PPPP or loopback\n");
+		"       electronbot-cli [--robot WHERE] clips\n"
+		"       electronbot-cli [--robot WHERE] send FILE [NAME]\n"
+		"       electronbot-cli [--robot WHERE] remove NAME\n"
+		"WHERE: usb (default), usb:VVVV:PPPP or loopback\n"
+		"FILE: a clip, made with python/ebclip.py. NAME says when the robot shows it:\n"
+		"wave.ebc and wave-2.ebc when somebody waves, and so on; any other, now and then\n");
 	return 3;
+}
+
+/* The commands, and how many more words each takes. */
+static const struct {
+	const char *name;
+	int least, most;
+} commands[] = {
+	{ "check", 0, 0 }, { "pattern", 0, 1 }, { "senses", 0, 1 },
+	{ "clips", 0, 0 }, { "send", 1, 2 },    { "remove", 1, 1 },
+};
+
+/* The number in a word, `other` with no word; 0 if it is no number above 0. */
+static int number(const char *word, int other)
+{
+	return word == NULL ? other : atoi(word) > 0 ? atoi(word) : 0;
 }
 
 int main(int argc, char **argv)
 {
 	const char *where = NULL;
 	const char *command = NULL;
+	const char *words[2] = { NULL, NULL };
+	int count = 0;
+	int known = 0;
 	int enable = 0;
-	int number = 0;
 	eb_robot *bot;
 	int r;
 
@@ -268,17 +412,23 @@ int main(int argc, char **argv)
 			where = argv[++i];
 		} else if (strcmp(argv[i], "--enable") == 0) {
 			enable = 1;
-		} else if (command == NULL && argv[i][0] != '-') {
+		} else if (argv[i][0] == '-') {
+			return usage();
+		} else if (command == NULL) {
 			command = argv[i];
-		} else if (command != NULL && strcmp(command, "check") != 0 && number == 0 &&
-			   atoi(argv[i]) > 0) {
-			number = atoi(argv[i]);
+		} else if (count < 2) {
+			words[count++] = argv[i];
 		} else {
 			return usage();
 		}
 	}
-	if (command == NULL || (strcmp(command, "check") != 0 && strcmp(command, "pattern") != 0 &&
-				strcmp(command, "senses") != 0)) {
+	for (size_t c = 0; c < sizeof(commands) / sizeof(commands[0]); c++) {
+		if (command != NULL && strcmp(command, commands[c].name) == 0) {
+			known = count >= commands[c].least && count <= commands[c].most;
+		}
+	}
+	if (!known || ((strcmp(command, "pattern") == 0 || strcmp(command, "senses") == 0) &&
+		       number(words[0], 1) == 0)) {
 		return usage();
 	}
 
@@ -297,9 +447,15 @@ int main(int argc, char **argv)
 	if (strcmp(command, "check") == 0) {
 		r = run_check(bot, enable);
 	} else if (strcmp(command, "pattern") == 0) {
-		r = run_pattern(bot, number > 0 ? number : 150, enable);
+		r = run_pattern(bot, number(words[0], 150), enable);
+	} else if (strcmp(command, "senses") == 0) {
+		r = run_senses(bot, number(words[0], 30));
+	} else if (strcmp(command, "clips") == 0) {
+		r = run_clips(bot);
+	} else if (strcmp(command, "send") == 0) {
+		r = run_send(bot, words[0], words[1]);
 	} else {
-		r = run_senses(bot, number > 0 ? number : 30);
+		r = run_remove(bot, words[0]);
 	}
 	eb_free(bot);
 	return r;

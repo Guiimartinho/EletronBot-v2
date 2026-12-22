@@ -2,23 +2,35 @@
 Python for when the SDK is not built.
 
 A link takes one frame at a time (the display's image and the six set-points) and says
-where the joints are. It belongs to one thread, the engine's.
+where the joints are. It belongs to one thread, the engine's; what it says of the card in the
+robot's head, and does with it, is for any other.
 """
 
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
+import threading
 
+from . import sdk
+from .clips import event_of
 from .joints import LIMITS, NAMES
 
-SDK_PYTHON = Path(__file__).resolve().parents[2] / "electronbot-sdk" / "python"
 EMULATED = "loopback"
+CARD_KB = 256 * 1024        # the emulated robot's card, as in the SDK
 
 
 class LinkError(RuntimeError):
     """The robot cannot be opened, or stopped answering. The message says why."""
+
+
+class CardError(LinkError):
+    """The robot could not do something with its card. `note` is why in one of the page's
+    words, if there is one: "no_card", "card_full", "old_firmware" (it knows of no card) or
+    "no_robot"."""
+
+    def __init__(self, message: str, note: str = ""):
+        super().__init__(message)
+        self.note = note
 
 
 HOLD = 1.0      # seconds the robot holds its pose if the Studio is gone, then it goes to rest
@@ -33,8 +45,12 @@ class SdkLink:
     what it noticed around it, as electronbot.Robot.senses() has it: None if it does not say."""
 
     def __init__(self, where: str, library: str | None = None):
-        electronbot = _binding()
+        electronbot = sdk.module("electronbot")
         self.error_type = electronbot.RobotError
+        self.notes = {electronbot.ERR_NO_CARD: "no_card", electronbot.ERR_CARD_FULL: "card_full",
+                      electronbot.ERR_NOT_SUPPORTED: "old_firmware"}
+        self.quiet = threading.Condition()
+        self.talking = 0            # how many threads talk with the robot of its card
         self.where = where
         self.emulated = where == EMULATED
         self.detail = "electronbot-sdk " + electronbot.version(library)
@@ -64,7 +80,47 @@ class SdkLink:
         self.bot.loopback_notice(event)
 
     def close(self) -> None:
-        self.bot.close()
+        self.bot.disconnect()               # a clip on its way ends here
+        with self.quiet:
+            self.quiet.wait_for(lambda: not self.talking)
+            self.bot.close()
+
+    # ------------------------------------------------ its card, from any thread
+
+    def _talk(self, run):
+        """The frames go on meanwhile, and the robot is not closed until this ends."""
+        with self.quiet:
+            self.talking += 1
+        try:
+            return run()
+        except self.error_type as e:
+            raise CardError(str(e), self.notes.get(e.code, "")) from None
+        finally:
+            with self.quiet:
+                self.talking -= 1
+                self.quiet.notify_all()
+
+    def card(self) -> dict:
+        """{"size": KB, "free": KB}"""
+        return self._talk(self.bot.card)
+
+    def clips(self) -> list[dict]:
+        """[{"name": "wave.ebc", "size": bytes, "event": "wave"}, ...]"""
+        return self._talk(self.bot.clips)
+
+    def send_clip(self, name: str, data: bytes) -> None:
+        self._talk(lambda: self.bot.send_clip(name, data))
+
+    def remove_clip(self, name: str) -> None:
+        self._talk(lambda: self.bot.remove_clip(name))
+
+    @property
+    def sending(self) -> float | None:
+        """How much of the clip that another thread sends has gone, 0 to 1."""
+        try:
+            return self._talk(lambda: self.bot.sending)
+        except CardError:                   # it is closed
+            return None
 
 
 class PythonLink:
@@ -79,6 +135,8 @@ class PythonLink:
         self.at = dict.fromkeys(NAMES, 0.0)
         self.shown = None
         self.frames = 0
+        self.files: dict[str, bytes] = {}
+        self.sending = None
 
     def send(self, rgb, pose: dict[str, float], motors: bool) -> dict[str, float]:
         before = dict(self.at)
@@ -97,17 +155,25 @@ class PythonLink:
     def close(self) -> None:
         pass
 
+    def card(self) -> dict:
+        return {"size": CARD_KB, "free": CARD_KB - sum(-(-len(data) // 1024) for data in self.files.values())}
 
-def _binding():
-    if str(SDK_PYTHON) not in sys.path:
-        sys.path.append(str(SDK_PYTHON))
-    import electronbot
-    return electronbot
+    def clips(self) -> list[dict]:
+        return [{"name": name, "size": len(data), "event": event_of(name)} for name, data in self.files.items()]
+
+    def send_clip(self, name: str, data: bytes) -> None:
+        if len(data) > 1024 * self.card()["free"]:
+            raise CardError(f"the card is full: {name}", "card_full")
+        self.files[name] = bytes(data)
+
+    def remove_clip(self, name: str) -> None:
+        if self.files.pop(name, None) is None:
+            raise CardError(f"no such clip on the card: {name}")
 
 
 def sdk_library(path: str | None = None) -> str | None:
     """The SDK library's path, or None when it is not built."""
-    return _binding().find_library(path)
+    return sdk.module("electronbot").find_library(path)
 
 
 def open_link(where: str | None = None, library: str | None = None):

@@ -25,6 +25,16 @@ config EB_LCD_TIMEOUT_MS
 	help
 	  A 60-row stripe takes about 8 ms at 42 MHz.
 
+config EB_HOLD_MS
+	int "How long to wait for more frames"
+	default 30000
+	help
+	  When the program on the PC stops, or hangs, the robot is on its own
+	  after this time: the joints go to the middle and the motors are turned
+	  off (EB_SAFETY), and it shows its own face (EB_LIFE). The next frame
+	  gives it back to the program. A program can ask for another time
+	  (protocol.h). 0: wait for ever, as the original firmware.
+
 config EB_SAFETY
 	bool "Protect the robot from harmful set-points"
 	default y
@@ -35,15 +45,6 @@ config EB_SAFETY
 	  straight to the servos, as in the original firmware.
 
 if EB_SAFETY
-
-config EB_HOLD_MS
-	int "How long to hold the pose with no frames coming"
-	default 30000
-	help
-	  When the program on the PC stops, or hangs, the joints go to the middle
-	  after this time and the motors are turned off; the next frame turns
-	  them on again. A program can ask for another time (protocol.h). 0: hold
-	  it for ever, as the original firmware.
 
 config EB_MOTION_PERIOD_MS
 	int "Longest time between two steps of a movement"
@@ -81,6 +82,59 @@ config EB_SENSES_PRIORITY
 	  After the stream (the main thread, 0), which must not wait for it.
 
 endif # EB_SENSES
+
+config EB_LIFE
+	bool "A face of its own while no program sends one"
+	default y
+	help
+	  With no program on the PC, or no PC at all, the robot opens its eyes,
+	  blinks, looks around, answers to what it notices and falls asleep when
+	  nothing happens (life.h). Without it the display keeps the last
+	  picture, as in the original firmware.
+
+if EB_LIFE
+
+config EB_LIFE_DROWSY_S
+	int "Seconds with nothing to notice before it falls asleep"
+	default 300
+	help
+	  With neither of the two sensors, which would wake it up, it does not
+	  fall asleep.
+
+config EB_LIFE_DARK_S
+	int "Seconds asleep before the display goes off"
+	default 1800
+	help
+	  A hand, or somebody who moves the robot, wakes it up. 0: never.
+
+config EB_CARD
+	bool "Clips from the microSD card"
+	default y
+	depends on FAT_FILESYSTEM_ELM
+	help
+	  Pictures and animations in the card's folder "faces" become part of
+	  what the robot does by itself (card.h). The original firmware does not
+	  use the card.
+
+if EB_CARD
+
+config EB_CARD_BLOCK
+	int "Bytes to read from the card at a time"
+	default 4096
+	help
+	  A multiple of 512. There are two of these in RAM.
+
+config EB_CARD_RETRY_S
+	int "Seconds between two looks for a card"
+	default 20
+
+config EB_CARD_STACK_SIZE
+	int "Stack of the thread that reads the card"
+	default 2048
+
+endif # EB_CARD
+
+endif # EB_LIFE
 
 config EB_WATCHDOG_MS
 	int "Longest time for the firmware to be stuck before the chip restarts"
