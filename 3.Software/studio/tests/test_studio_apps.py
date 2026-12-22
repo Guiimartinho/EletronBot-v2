@@ -1,6 +1,9 @@
 """The programs that the Studio starts, and the client they use."""
 import asyncio
+import json
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -192,7 +195,7 @@ def test_a_camera_picture_goes_only_to_pages_on_this_computer(server, monkeypatc
     url, studio, *_ = server
     here = {"now": True}
     monkeypatch.setattr(module, "_is_local", lambda address: here["now"])
-    studio.key = "k"
+    studio.door.url, studio.door.key = "http://192.0.2.7/", "k"
 
     async def pictures(local):
         got = []
@@ -226,13 +229,60 @@ def test_the_page_starts_and_stops_them(server, tmp_path, monkeypatch):
     make(tmp_path, GOOD)
     studio.apps = Apps(tmp_path)
     studio.apps.url = url
-    assert c.info()["apps"] == [{"name": "toy", "missing": "", "options": {}, "several": []}]
+    assert c.info()["apps"] == [{"name": "toy", "missing": "", "options": {}, "several": [], "fields": {}}]
     c.call("app", name="toy", on=True)
     assert until(lambda: c.state()["apps"].get("toy") == {"on": True, "note": "following"})
     c.call("app", name="toy", on=False)
     assert c.state()["apps"] == {}
     with pytest.raises(client.StudioError, match="no app"):
         c.call("app", name="nothing", on=True)
+
+
+def test_a_program_that_ends_by_itself():
+    """With its input still open: Python must not crash because of the thread that watches it."""
+    code = f"import sys; sys.path.insert(0, {str(STUDIO)!r}); from ebstudio.client import leash, say; leash(); say('no_camera'); sys.exit(3)"
+    for _ in range(5):
+        with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
+            assert (p.wait(20), p.stdout.read().split()) == (3, [b"@no_camera"])
+
+
+def test_what_the_user_writes(tmp_path):
+    code = """
+import os, sys
+print("arguments", *sys.argv[1:])
+print("written", os.environ.get("EB_BROKER"), os.environ.get("EB_PASSWORD"), os.environ.get("EB_USER"))
+"""
+    toy = make(tmp_path, code)
+    toy.app = toy.app._replace(fields={"broker": "text", "user": "text", "password": "password"})
+    kept = tmp_path / "data" / "modes.conf"
+
+    def these() -> Apps:
+        it = Apps(tmp_path, kept)
+        it.runners = {"toy": toy}
+        return it
+
+    some = these()
+    assert some.info()[0]["fields"]["broker"] == {"type": "text", "set": False, "value": ""}
+    some.switch("toy", True, {"broker": "10.0.0.2", "user": "", "password": "s3cret"})
+    assert until(lambda: len(toy.lines) == 2)
+    # Never in the command line; and what is empty is as if it were not there.
+    assert toy.lines[0] == "arguments --studio  --child" and toy.lines[1] == "written 10.0.0.2 s3cret None"
+    some.switch("toy", False, {})
+    # They are kept, and the password is never shown.
+    again = these()
+    assert "s3cret" not in json.dumps(again.info())
+    assert again.info()[0]["fields"] == {"broker": {"type": "text", "set": True, "value": "10.0.0.2"}, "user": {"type": "text", "set": False, "value": ""},
+                                         "password": {"type": "password", "set": True, "value": ""}}
+    if os.name == "posix":
+        assert kept.stat().st_mode & 0o777 == 0o600
+    again.switch("toy", True, {"user": "ana"})
+    assert until(lambda: len(toy.lines) == 2) and toy.lines[1] == "written 10.0.0.2 s3cret ana"
+    for wrong in ({"user": 5}, {"user": "a\nb"}, {"user": "x" * 2000}):
+        with pytest.raises(ValueError, match="`user` must be a line of text"):
+            again.switch("toy", True, wrong)
+    toy.stop()
+    kept.write_text("{", encoding="utf-8")                              # spoilt: it begins again
+    assert these().settings.values == {}
 
 
 def test_say_and_leash(monkeypatch, capsys):
@@ -242,7 +292,7 @@ def test_say_and_leash(monkeypatch, capsys):
     class Input:
         def __init__(self):
             self.go = threading.Event()
-            self.buffer = self
+            self.buffer = self.raw = self
 
         def read(self, n):
             self.go.wait(5)

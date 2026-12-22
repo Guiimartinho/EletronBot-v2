@@ -6,12 +6,17 @@ import re
 import socket
 from pathlib import Path
 
+import aiohttp
+import numpy as np
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
 from ebstudio import __main__ as program
+from ebstudio import door as doors
 from ebstudio.apps import APPS
+from ebstudio.door import Door
 from ebstudio.engine import Engine
 from ebstudio.faces import LOOKS
 from ebstudio.link import PythonLink
@@ -23,9 +28,12 @@ NOD = {"title": "Nod", "keys": [{"t": 0, "joints": {"head": 0}}, {"t": 0.4, "joi
 
 
 def serve(test, tmp_path, key=None):
-    """Run the coroutine test(client, studio) against a Studio with a running engine."""
+    """Run the coroutine test(client, studio) against a Studio with a running engine, open to
+    other devices if it has a `key`."""
     async def run():
-        studio = Studio(Engine("loopback", opener=lambda where, library: PythonLink()), Library(tmp_path / "moves"), key)
+        door = Door(0, key)
+        door.url = f"http://192.0.2.7:8023/?key={key}" if key else ""
+        studio = Studio(Engine("loopback", opener=lambda where, library: PythonLink()), Library(tmp_path / "moves"), door)
         async with TestClient(TestServer(studio.app())) as client:
             studio.engine.start()
             try:
@@ -94,6 +102,10 @@ def test_the_pages_words():
     assert set(re.findall(r"\$\('([\w-]+)'\)", script)) <= ids
     for app in APPS.values():
         assert {f"app_{app.name}", f"{app.name}_help"} <= keys[0]
+        assert {name for field in app.fields for name in (f"field_{field}", f"{field}_example")} <= keys[0]
+    # What the modes say of themselves is a word of the page, too.
+    for program in Path(WEB).parents[2].glob("*/eb*/*.py"):
+        assert set(re.findall(r"\bsay\(\"(\w+)\"", program.read_text(encoding="utf-8"))) <= keys[0], program
 
 
 def test_commands_over_http(tmp_path):
@@ -234,7 +246,107 @@ def test_another_device_needs_the_key(tmp_path):
         assert (await client.get("/api/state", headers={**lan, "Cookie": value})).status == 200
         r = await client.post("/api/center", headers={**lan, "Cookie": value, "Origin": "http://evil.example"})
         assert r.status == 403
+        # And with it, it still does not start programs here, nor let others in, nor see the key.
+        with_key = {**lan, "Authorization": "Bearer s3cret"}
+        for command, args in (("app", {"name": "mimic", "on": True}), ("door", {"on": False}), ("door", {"on": True})):
+            r = await client.post(f"/api/{command}", headers=with_key, json=args)
+            assert r.status == 400 and "own computer" in (await r.json())["error"]
+        assert (await client.get("/api/door.svg", headers=with_key)).status == 404
+        away = await (await client.get("/api/state", headers=with_key)).json()
+        assert away["here"] is False and away["door"] == "" and away["apps"] == {}
+        assert (await (await client.get("/api/info", headers=with_key)).json())["apps"] == []
+        here = await (await client.get("/api/state")).json()
+        assert here["here"] is True and here["door"].endswith("?key=s3cret")
+        studio.door.url = ""                                            # closed
+        assert (await client.get("/api/state", headers=with_key)).status == 403
     serve(test, tmp_path, key="s3cret")
+
+
+def test_the_door(tmp_path):
+    """It opens and closes with real connections, at another of this computer's own addresses."""
+    async def run():
+        first = doors.listen("127.0.0.1", 0)
+        port = first.getsockname()[1]
+        door = Door(port, "k3y", address=lambda: "127.0.0.2")
+        studio = Studio(Engine("loopback", opener=lambda where, library: PythonLink()), Library(tmp_path), door)
+        door.runner = web.AppRunner(studio.app())
+        await door.runner.setup()
+        await web.SockSite(door.runner, first).start()
+        studio.engine.start()
+        here = f"http://127.0.0.1:{port}"
+        try:
+            async with aiohttp.ClientSession() as http, aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as phone:
+                async def do(on):
+                    async with http.post(f"{here}/api/door", json={"on": on}) as r:
+                        return r.status
+
+                async with http.get(f"{here}/api/door.svg") as r:
+                    assert r.status == 404                              # it begins closed
+                assert not reachable("127.0.0.2", port)
+                assert await do("yes") == 400 and not door.url
+                assert await do(True) == 200 and await do(True) == 200
+                assert door.url == f"http://127.0.0.2:{port}/?key=k3y"
+                async with http.get(f"{here}/api/door.svg") as r:
+                    assert r.content_type == "image/svg+xml" and (await r.read()).startswith(b"<svg")
+                async with phone.get(door.url) as r:
+                    assert r.status == 200
+                away = door.url.split("?")[0]
+                async with phone.ws_connect(away + "api/ws") as ws, http.ws_connect(here + "/api/ws") as mine:      # by its cookie
+                    await ws.send_json({"do": "joints", "body": 15})
+                    state = await until(ws, lambda m: of("state")(m) and m["joints"]["body"] == 15)
+                    assert not state["here"] and not state["door"]
+                    assert (await until(mine, of("state")))["door"] == door.url
+                    assert await do(False) == 200
+                    while (message := await asyncio.wait_for(ws.receive(), 5)).type is not aiohttp.WSMsgType.CLOSE:
+                        assert message.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY)
+                    assert message.data == 1008
+                    assert (await until(mine, lambda m: of("state")(m) and not m["door"]))["here"]      # the page here stays
+                assert not reachable("127.0.0.2", port)
+                assert await do(True) == 200 and door.key != "k3y"
+                async with phone.get(away) as r:
+                    assert r.status == 403                              # the old key does not open it again
+                assert await do(False) == 200
+        finally:
+            studio.engine.stop()
+            await door.runner.cleanup()
+
+    asyncio.run(asyncio.wait_for(run(), 40))
+
+
+def reachable(host, port):
+    with socket.socket() as s:
+        return s.connect_ex((host, port)) == 0
+
+
+def test_no_network():
+    door = Door(8023, address=lambda: doors.NOWHERE)
+    with pytest.raises(ValueError, match="not on a network"):
+        asyncio.run(door.open())
+    assert door.url == "" and re.fullmatch(r"[\d.]+", doors.lan_address())
+
+
+def test_the_code_says_the_address():
+    cv2 = pytest.importorskip("cv2")
+    segno = pytest.importorskip("segno")
+    door = Door(8023)
+    door.url = f"http://192.168.0.123:8023/?key={door.key}"
+    svg = door.svg().decode()
+    # The path of the drawing, back to an image: each line of it is a run of dark modules.
+    size = int(re.search(r'viewBox="0 0 (\d+) ', svg).group(1))
+    image, x, y = np.full((size, size), 255, np.uint8), 0.0, 0.0
+    drawing = re.search(r'<path[^>]*class="qrline"[^>]*d="([^"]+)"', svg) or re.search(r'stroke="#000"[^>]*d="([^"]+)"', svg)
+    for command, numbers in re.findall(r"([Mmh])([-\d. ]+)", drawing.group(1)):
+        values = [float(v) for v in numbers.replace("-", " -").split()]
+        if command == "M":
+            x, y = values
+        elif command == "m":
+            x, y = x + values[0], y + values[1]
+        else:
+            image[int(y), int(x):int(x + values[0])] = 0
+            x += values[0]
+    assert (image[2:-2, 2:-2] == np.where(np.array([list(row) for row in segno.make(door.url, error="m").matrix]), 0, 255)).all()
+    text, *_ = cv2.QRCodeDetector().detectAndDecode(cv2.resize(image, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))
+    assert text == door.url
 
 
 # ----------------------------------------------------------------- program
@@ -243,7 +355,6 @@ def test_another_device_needs_the_key(tmp_path):
 def test_the_options(capsys):
     args = program.parse([])
     assert (args.robot, args.port, args.lan, args.key, args.no_browser) == (None, 8023, False, None, False)
-    assert program.parse(["--key", "x"]).key is None                    # only with --lan
     assert program.parse(["--lan", "--key", "x", "--robot", "usb:1001:8023"]).key == "x"
     with pytest.raises(SystemExit):
         program.parse(["--robot", "moon"])
@@ -256,12 +367,11 @@ def test_the_next_free_port():
     second = program.listen("127.0.0.1", port)
     try:
         assert port < second.getsockname()[1] < port + 10
-        with pytest.raises(SystemExit, match="no free port"):
+        with pytest.raises(OSError, match="no free port"):
             program.listen("127.0.0.1", port, tries=1)
     finally:
         first.close()
         second.close()
-    assert re.fullmatch(r"[\d.]+", program.lan_address())
 
 
 @pytest.mark.parametrize("lan", [False, True])
@@ -270,9 +380,9 @@ def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(program.webbrowser, "open", opened.append)
     args = program.parse(["--robot", "loopback", "--moves", str(tmp_path), *(["--lan", "--key", "k3y"] if lan else [])])
     args.port = 0
+    monkeypatch.setattr(doors.Door.__init__, "__defaults__", (None, lambda: "127.0.0.2"))
 
     async def use(url, studio):
-        import aiohttp
         async with aiohttp.ClientSession() as http:
             for _ in range(50):
                 async with http.get(url + "api/state") as r:
@@ -287,7 +397,7 @@ def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
     asyncio.run(asyncio.wait_for(program.serve(args, use), 30))
     printed = capsys.readouterr().out
     assert opened and opened[0] in printed
-    assert ("?key=k3y" in printed) == lan
+    assert ("http://127.0.0.2:" in printed and "?key=k3y" in printed) == lan
     host, port = re.search(r"http://([\d.]+):(\d+)/", printed).groups()
     with socket.socket() as s:                                          # it let the port go
         assert s.connect_ex((host, int(port))) != 0

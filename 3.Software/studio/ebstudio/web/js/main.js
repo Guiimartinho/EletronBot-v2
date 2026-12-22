@@ -336,6 +336,7 @@ const APPS = {
   mimic: { option: 'camera', label: (v) => (v === 'demo' ? t('camera_demo') : t('camera_n', { n: Number(v) + 1 })) },
   voice: { option: 'brain', label: (v) => t(`brain_${v}`), more: () => ({ language: language() }) },
   events: { option: 'sources', label: (v) => t(`source_${v}`), more: () => ({ language: language() }) },
+  home: { more: () => ({ language: language() }) },
 };
 
 /** What a mode does, and what the choice made for it means. */
@@ -346,8 +347,7 @@ function help(name, choice) {
 }
 
 function buildApps() {
-  $('tab-modes').hidden = !info.apps.length;
-  $('apps').replaceChildren(...info.apps.map(({ name, missing, options, several }) => {
+  $('apps').replaceChildren(...info.apps.map(({ name, missing, options, several, fields }) => {
     const { option, label, more = () => ({}) } = APPS[name] ?? {};
     const row = document.createElement('div');
     row.className = 'app';
@@ -389,9 +389,21 @@ function buildApps() {
       });
       row.append(select);
     }
+    const written = missing ? [] : Object.entries(fields).map(([field, { type, value, set }]) => {
+      const box = document.createElement('input');
+      Object.assign(box, { type, name: field, value, autocomplete: 'off', spellcheck: false });
+      box.placeholder = type === 'password' && set ? '••••••••' : t(`${field}_example`);
+      const line = document.createElement('label');
+      line.className = 'field';
+      line.append(t(`field_${field}`), box);
+      row.append(line);
+      return box;
+    });
     input.addEventListener('change', () => {
       const value = boxes.length ? boxes.filter((b) => b.checked).map((b) => b.value).join(',') : select.value;
-      const chosen = option && input.checked ? { [option]: value, ...more() } : {};
+      const chosen = input.checked ? { ...(option && { [option]: value }), ...more() } : {};
+      // A password that is left empty is the one it already has.
+      for (const box of input.checked ? written : []) if (box.value || box.type !== 'password') chosen[box.name] = box.value.trim();
       attempt(api.ask('app', { name, on: input.checked, ...chosen }));
     });
     row.querySelector('.note').textContent = missing ? t('needs', { command: missing }) : help(name, select.value);
@@ -406,7 +418,7 @@ function showApps() {
     if (!changed(`app ${name}`, `${on}|${note}`)) continue;
     row.querySelector('input').checked = on;
     const select = row.querySelector('select');
-    for (const e of row.querySelectorAll('select, .several input')) e.disabled = on;
+    for (const e of row.querySelectorAll('select, .several input, .field input')) e.disabled = on;
     const { missing } = info.apps.find((a) => a.name === name);
     if (!missing) row.querySelector('.note').textContent = note ? t(note) : help(name, select?.value);
     row.classList.toggle('bad', !on && Boolean(note));
@@ -458,9 +470,27 @@ function showState() {
     $('link').className = `chip ${robot.connected ? 'on' : 'bad'}`;
     $('link-text').textContent = label;
   }
+  if (changed('here', state.here)) {
+    // Another device neither starts programs on this computer nor lets others in.
+    $('door').hidden = !state.here;
+    $('tab-modes').hidden = !state.here || !info.apps.length;
+    if ($('tab-modes').hidden) openTab('joints');
+  }
+  if (changed('door', state.door)) showDoor();
   if ($('link-menu').matches(':popover-open')) {
     $('link-detail').textContent = robot.connected ? `${robot.detail}, ${t('fps', { n: state.fps })}` : robot.error;
   }
+}
+
+function showDoor() {
+  const { door } = state;
+  $('door-on').checked = Boolean(door);
+  $('door').classList.toggle('on', Boolean(door));
+  $('door-help').hidden = Boolean(door);
+  $('door-open').hidden = !door;
+  if (!door) return;
+  $('door-code').src = `/api/door.svg?${Date.now()}`;
+  $('door-url').textContent = door;
 }
 
 /** Build what depends on the language and on the robot's joints, faces and moves. */
@@ -516,7 +546,7 @@ api.addEventListener('failed', ({ detail }) => toast(detail));
 api.addEventListener('online', ({ detail }) => {
   if (detail) return;
   $('link').className = 'chip bad';
-  $('link-text').textContent = t('offline');
+  $('link-text').textContent = t(state?.here === false ? 'shut' : 'offline');
   delete shown.robot;
 });
 let displays = 0;
@@ -544,14 +574,17 @@ function openTab(name) {
     tab.tabIndex = open ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !open;
   }
-  localStorage.setItem('tab', name);
 }
 for (const tab of document.querySelectorAll('[role=tab]')) {
-  tab.addEventListener('click', () => openTab(tab.id.slice(4)));
+  tab.addEventListener('click', () => {
+    openTab(tab.id.slice(4));
+    localStorage.setItem('tab', tab.id.slice(4));
+  });
   tab.addEventListener('keydown', ({ key }) => {
     if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
     const other = tab.nextElementSibling ?? tab.previousElementSibling;
-    openTab(other.id.slice(4));
+    if (other.hidden) return;
+    other.click();
     other.focus();
   });
 }
@@ -567,6 +600,10 @@ $('center').addEventListener('click', () => attempt(api.ask('center')));
 $('motors').addEventListener('change', async ({ target }) => {
   await attempt(api.ask('motors', { on: target.checked }));
   delete shown.motors;
+});
+$('door-on').addEventListener('change', async ({ target }) => {
+  await attempt(api.ask('door', { on: target.checked }));
+  delete shown.door;
 });
 for (const button of document.querySelectorAll('[data-where]')) {
   button.addEventListener('click', () => {

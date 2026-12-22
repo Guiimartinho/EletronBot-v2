@@ -1,9 +1,10 @@
 """The Studio's page, and its API: HTTP and a WebSocket, for the page and for any other
 program (reference: ../README.md).
 
-Who may use it: a program or a browser on this computer. Another device needs the key that
-the Studio prints when it is started with --lan. A web site open in the same browser gets
-nothing, since its requests carry its own Origin or Host.
+Who may use it: a program or a browser on this computer. Another device needs the door open
+(door.py) and its key, and even so cannot start programs here, such as those that use the
+camera or the microphone. A web site open in the same browser gets nothing, since its
+requests carry its own Origin or Host.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from PIL import Image
 
 from . import __version__, joints
 from .apps import Apps
+from .door import Door
 from .engine import Engine
 from .faces import LOOKS, Face
 from .moves import Library, Move, MoveError
@@ -32,6 +34,7 @@ WEB = Path(__file__).with_name("web")
 LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
 MAX_UPLOAD = 24 * 1024 * 1024
 COOKIE = "ebstudio_key"
+HERE_ONLY = {"app", "door"}         # commands for this computer only
 # Everything the page uses comes from the Studio itself.
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
@@ -43,9 +46,9 @@ HEADERS = {
 
 
 class Studio:
-    def __init__(self, engine: Engine, library: Library, key: str | None = None, apps: Apps | None = None):
-        self.engine, self.library, self.key, self.apps = engine, library, key, apps or Apps()
-        self.clients: set[web.WebSocketResponse] = set()
+    def __init__(self, engine: Engine, library: Library, door: Door | None = None, apps: Apps | None = None):
+        self.engine, self.library, self.door, self.apps = engine, library, door or Door(0), apps or Apps()
+        self.clients: dict[web.WebSocketResponse, bool] = {}        # and whether each is on this computer
         self.fresh: asyncio.Condition | None = None
         self.png: tuple[int, bytes] = (-1, b"")
         self.portraits: dict[str, bytes] = {}
@@ -70,12 +73,28 @@ class Studio:
 
     # --------------------------------------------------------- commands
 
-    def command(self, name: str, args: dict):
-        """Run a command of the API; the result, or an exception that says what is wrong."""
+    async def command(self, name: str, args: dict, here: bool):
+        """Run a command of the API; the result, or an exception that says what is wrong.
+        `here`: whether it comes from this computer."""
+        if name in HERE_ONLY and not here:
+            raise ValueError("only on the Studio's own computer")
+        if name == "door":
+            return await self._open_or_close(args)
         run = self.commands.get(name)
         if run is None:
-            raise ValueError(f"no command {name!r} (there are: {', '.join(self.commands)})")
+            raise ValueError(f"no command {name!r} (there are: {', '.join([*self.commands, 'door'])})")
+        if name == "app":                   # it may wait for a program to end
+            return await asyncio.get_running_loop().run_in_executor(None, run, args)
         return run(args)
+
+    async def _open_or_close(self, a: dict) -> None:
+        if _boolean(a, "on"):
+            await self.door.open()
+            return
+        await self.door.close()
+        for ws, here in list(self.clients.items()):
+            if not here:                    # who was in goes out
+                await ws.close(code=1008, message=b"the door is closed")
 
     def _face(self, a: dict) -> None:
         seconds = _number(a, "seconds") if a.get("seconds") is not None else None
@@ -108,8 +127,9 @@ class Studio:
         chosen = {k: v for k, v in a.items() if k not in ("name", "on")}
         self.apps.switch(_text(a, "name"), bool(a.get("on")), chosen)
 
-    def state(self) -> dict:
-        return {**self.engine.state(), "apps": self.apps.state()}
+    def state(self, here: bool) -> dict:
+        """The robot's state and, for this computer only, what goes on around it."""
+        return {**self.engine.state(), "here": here, "apps": self.apps.state() if here else {}, "door": self.door.url if here else ""}
 
     def _find(self, name: str) -> Move:
         try:
@@ -117,11 +137,11 @@ class Studio:
         except KeyError:
             raise ValueError(f"no move {name!r}") from None
 
-    def info(self) -> dict:
+    def info(self, here: bool) -> dict:
         return {"version": __version__,
                 "joints": {name: {"min": joints.LIMITS[name][0], "max": joints.LIMITS[name][1]}
                            for name in joints.NAMES},
-                "expressions": list(LOOKS), "moves": self.moves(), "apps": self.apps.info()}
+                "expressions": list(LOOKS), "moves": self.moves(), "apps": self.apps.info() if here else []}
 
     def moves(self) -> list[dict]:
         return [{"name": m.name, "title": m.title, "duration": m.duration, "loop": m.loop, "own": own}
@@ -137,6 +157,7 @@ class Studio:
             web.get("/api/state", self._state),
             web.get("/api/face.png", self._face_png),
             web.get("/api/expressions/{name}.png", self._expression),
+            web.get("/api/door.svg", self._door_svg),
             web.get("/api/ws", self._socket),
             web.post("/api/picture", self._picture),
             web.post("/api/preview", self._preview),
@@ -169,7 +190,7 @@ class Studio:
 
     async def _shutdown(self, app) -> None:
         self.engine.on_frame = None
-        for ws in set(self.clients):
+        for ws in list(self.clients):
             await ws.close(code=1001, message=b"the Studio is closing")
         await asyncio.get_running_loop().run_in_executor(None, self.apps.close)
 
@@ -179,18 +200,18 @@ class Studio:
         origin = request.headers.get("Origin")
         if origin is not None and urlsplit(origin).netloc.lower() != request.host.lower():
             return False                    # another web site, or a page from nowhere ("null")
-        if (urlsplit(f"//{request.host}").hostname or "") in LOCAL_NAMES and _is_local(request.remote):
+        if _here(request):
             return True
-        if self.key is None:
+        if not self.door.url:
             return False
         given = (request.query.get("key") or request.cookies.get(COOKIE)
                  or request.headers.get("Authorization", "").removeprefix("Bearer "))
-        return hmac.compare_digest(given.encode(), self.key.encode())
+        return hmac.compare_digest(given.encode(), self.door.key.encode())
 
     @web.middleware
     async def _guard(self, request: web.Request, handler):
         if not self._allowed(request):
-            return _json({"error": "not allowed: open the address that the Studio printed, with its key"}, 403)
+            return _json({"error": "not allowed: it needs the Studio's key"}, 403)
         try:
             response = await handler(request)
         except web.HTTPException as e:
@@ -201,8 +222,8 @@ class Studio:
             return _json({"error": str(e)}, 400)
         if not response.prepared:
             response.headers.update(HEADERS)
-            if self.key and request.query.get("key") == self.key:
-                response.set_cookie(COOKIE, self.key, httponly=True, samesite="Strict", max_age=30 * 86400)
+            if self.door.url and request.query.get("key") == self.door.key:
+                response.set_cookie(COOKIE, self.door.key, httponly=True, samesite="Strict", max_age=30 * 86400)
         return response
 
     # --------------------------------------------------------------- HTTP
@@ -211,18 +232,13 @@ class Studio:
         return web.FileResponse(WEB / "index.html")
 
     async def _info(self, request) -> web.Response:
-        return _json(self.info())
+        return _json(self.info(_here(request)))
 
     async def _state(self, request) -> web.Response:
-        return _json(self.state())
+        return _json(self.state(_here(request)))
 
     async def _post(self, request) -> web.Response:
-        args = await _body(request)
-        command = request.match_info["command"]
-        if command == "app":                # it may wait for a program to end
-            result = await asyncio.get_running_loop().run_in_executor(None, self.command, command, args)
-        else:
-            result = self.command(command, args)
+        result = await self.command(request.match_info["command"], await _body(request), _here(request))
         return _json({"ok": True, "result": result})
 
     async def _picture(self, request) -> web.Response:
@@ -245,13 +261,21 @@ class Studio:
         return web.Response(body=self._png(), content_type="image/png")
 
     async def _expression(self, request) -> web.Response:
-        """A still picture of an expression, for the page's buttons."""
-        name = request.match_info["name"]
+        """A still picture of an expression, for the page's buttons; maybe with `?color=`."""
+        name, color = request.match_info["name"], request.query.get("color")
         if name not in LOOKS:
             raise web.HTTPNotFound(text=f"no expression {name!r}")
-        if name not in self.portraits:
-            self.portraits[name] = _encode(Face.portrait(name))
-        return web.Response(body=self.portraits[name], content_type="image/png")
+        png = self.portraits.get(name) if color is None else None
+        if png is None:
+            png = _encode(Face.portrait(name, color))
+            if color is None:
+                self.portraits[name] = png
+        return web.Response(body=png, content_type="image/png")
+
+    async def _door_svg(self, request) -> web.Response:
+        if not _here(request) or not self.door.url:
+            raise web.HTTPNotFound(text="the door is closed")
+        return web.Response(body=self.door.svg(), content_type="image/svg+xml")
 
     async def _moves(self, request) -> web.Response:
         return _json(self.moves())
@@ -288,31 +312,27 @@ class Studio:
         optional "id" that comes back in {"type": "done"}."""
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4 * 1024 * 1024)
         await ws.prepare(request)
-        await ws.send_json({"type": "info", **self.info()})
-        self.clients.add(ws)
-        sender = asyncio.ensure_future(self._send_frames(ws, _is_local(request.remote)))
+        here = _here(request)
+        await ws.send_json({"type": "info", **self.info(here)})
+        self.clients[ws] = here
+        sender = asyncio.ensure_future(self._send_frames(ws, here))
         try:
             async for message in ws:
                 if message.type is WSMsgType.TEXT:
-                    await self._answer(ws, message.data)
+                    await self._answer(ws, message.data, here)
         finally:
             sender.cancel()
-            self.clients.discard(ws)
+            self.clients.pop(ws, None)
         return ws
 
-    async def _answer(self, ws, text: str) -> None:
+    async def _answer(self, ws, text: str, here: bool) -> None:
         reply = {"type": "done"}
         try:
             args = json.loads(text)
             if not isinstance(args, dict):
                 raise ValueError("a message is a JSON object")
             reply["id"] = args.pop("id", None)
-            command = str(args.pop("do", ""))
-            if command == "app":
-                loop = asyncio.get_running_loop()
-                reply["result"] = await loop.run_in_executor(None, self.command, command, args)
-            else:
-                reply["result"] = self.command(command, args)
+            reply["result"] = await self.command(str(args.pop("do", "")), args, here)
         except (ValueError, MoveError) as e:
             reply["error"] = str(e)
         if reply.get("id") is not None or "error" in reply:
@@ -326,7 +346,7 @@ class Studio:
             while not ws.closed:
                 async with self.fresh:
                     await self.fresh.wait()
-                await ws.send_json({"type": "state", **self.state()})
+                await ws.send_json({"type": "state", **self.state(here)})
                 png = self._png()
                 if png != shown:
                     shown = png
@@ -377,6 +397,19 @@ def _number(args: dict, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         raise ValueError(f"`{name}` must be a number")
     return float(value)
+
+
+def _boolean(args: dict, name: str) -> bool:
+    value = args.get(name)
+    if not isinstance(value, bool):
+        raise ValueError(f"`{name}` must be true or false")
+    return value
+
+
+def _here(request: web.Request) -> bool:
+    """Whether it comes from this computer, and by one of its own names: a web site whose name
+    leads here does not count."""
+    return (urlsplit(f"//{request.host}").hostname or "") in LOCAL_NAMES and _is_local(request.remote)
 
 
 def _is_local(address: str | None) -> bool:
