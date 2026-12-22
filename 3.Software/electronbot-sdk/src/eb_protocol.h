@@ -45,10 +45,15 @@ extern "C" {
 #define EB_EXTRA_MARK         0xEB
 #define EB_EXTRA_MARK_AT      25
 #define EB_EXTRA_HOLD_AT      26   /* to the robot: tenths of a second */
-#define EB_STATUS_FLAGS_AT    26   /* from it: a bit per blocked joint, 0x40 parked */
-#define EB_STATUS_MISSING_AT  27   /* from it: a bit per servo that does not answer */
-#define EB_STATUS_PARKED      0x40
+#define EB_STATUS_FLAGS_AT    26   /* from it: a bit per blocked joint, and two more */
+#define EB_STATUS_MISSING_AT  27   /* from it: a bit per servo that does not answer, */
 #define EB_STATUS_JOINTS      0x3F
+#define EB_STATUS_PARKED      0x40
+#define EB_STATUS_HELD        0x80 /* somebody has it in their hands */
+#define EB_STATUS_NO_GESTURES 0x40 /* and per sensor that does not */
+#define EB_STATUS_NO_MOTION   0x80
+#define EB_STATUS_EVENT_AT    28   /* from it: enum eb_event, and a count in bits 4 to 7 */
+#define EB_STATUS_ACCEL_AT    29   /* from it: 3 x int8, in 1/64 g */
 
 /* A status read asks for a whole high-speed packet, so a longer packet
  * cannot overflow the buffer; the robot sends 32 bytes. */

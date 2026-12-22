@@ -69,6 +69,7 @@ static void test_the_original_functions(void)
 static void test_the_c_interface(void)
 {
 	eb_robot *bot = eb_new();
+	int event;
 
 	CHECK(eb_version()[0] == '1');
 	CHECK_EQ(eb_connect(bot, NULL), EB_OK);
@@ -77,6 +78,12 @@ static void test_the_c_interface(void)
 	CHECK_EQ(eb_sync(bot), EB_OK);
 	CHECK_EQ(eb_wait(bot), EB_OK);
 	CHECK_EQ(eb_frames(bot), 1);
+	CHECK_EQ(eb_loopback_notice(bot, EB_EVENT_WAVE), EB_OK);
+	CHECK_EQ(eb_sync(bot), EB_OK);
+	CHECK_EQ(eb_wait(bot), EB_OK);
+	CHECK_EQ(eb_get_senses(bot, &event, NULL, NULL, NULL, NULL), EB_OK);
+	CHECK(strcmp(eb_event_name(event), "wave") == 0);
+	CHECK_EQ(eb_get_health(bot, NULL, NULL, NULL), EB_OK);
 	eb_free(bot);
 }
 

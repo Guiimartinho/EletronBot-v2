@@ -22,6 +22,8 @@ struct loopback {
 	int chunk;
 	int enabled;
 	float measured[EB_JOINT_COUNT];
+	uint8_t event, count;            /* the last thing it noticed, and how many */
+	int held;
 	uint32_t frames;
 	uint8_t extra[EB_EXTRA_BYTES];   /* the last extra block */
 	uint8_t rx[EB_FRAME_BYTES];      /* the frame being received */
@@ -47,6 +49,9 @@ static int lb_read(void *ctx, uint8_t *buf, size_t size, size_t *got, unsigned i
 	eb_mutex_lock(&lb->lock);
 	eb_extra_pack(status, lb->measured, 0);
 	status[EB_EXTRA_MARK_AT] = EB_EXTRA_MARK;   /* all the joints are fine */
+	status[EB_STATUS_FLAGS_AT] = lb->held ? EB_STATUS_HELD : 0;
+	status[EB_STATUS_EVENT_AT] = (uint8_t)(lb->event | lb->count << 4);
+	status[EB_STATUS_ACCEL_AT + 2] = 64;        /* it stands still: 1 g up */
 	/* Read twice with no chunk between: the firmware offers a fresh status
 	 * once the host has been quiet a while; this robot does at once. */
 	lb->expect = EXPECT_BODY;
@@ -123,6 +128,21 @@ int eb_loopback_open(struct eb_transport *t, char *err, size_t errlen)
 	t->close = lb_close;
 	t->ctx = lb;
 	return EB_OK;
+}
+
+void eb_loopback_sense(void *ctx, int event)
+{
+	struct loopback *lb = ctx;
+
+	eb_mutex_lock(&lb->lock);
+	lb->event = (uint8_t)event;
+	lb->count = (lb->count + 1) & 0x0F;
+	if (event == EB_EVENT_PICKED_UP || event == EB_EVENT_SHAKEN) {
+		lb->held = 1;
+	} else if (event == EB_EVENT_PUT_DOWN) {
+		lb->held = 0;
+	}
+	eb_mutex_unlock(&lb->lock);
 }
 
 int eb_loopback_peek(void *ctx, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES], uint32_t *frames)

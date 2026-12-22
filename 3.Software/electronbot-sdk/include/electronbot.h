@@ -139,6 +139,44 @@ EB_API int eb_set_hold(eb_robot *bot, float seconds);
  * firmware, which says nothing of this. */
 EB_API int eb_get_health(eb_robot *bot, int *blocked, int *missing, int *parked);
 
+/* What the robot notices with the sensors in its chest. */
+enum eb_event {
+	EB_EVENT_NONE = 0,          /* nothing yet */
+	/* A hand in front of it. Left and right are those of who stands there. */
+	EB_EVENT_UP = 1,
+	EB_EVENT_DOWN = 2,
+	EB_EVENT_LEFT = 3,
+	EB_EVENT_RIGHT = 4,
+	EB_EVENT_NEAR = 5,
+	EB_EVENT_AWAY = 6,
+	EB_EVENT_CLOCKWISE = 7,
+	EB_EVENT_COUNTERCLOCKWISE = 8,
+	EB_EVENT_WAVE = 9,
+	/* The whole robot. */
+	EB_EVENT_PICKED_UP = 10,
+	EB_EVENT_PUT_DOWN = 11,
+	EB_EVENT_SHAKEN = 12,
+};
+
+/* The two sensors, for `sensors` below. */
+#define EB_SENSOR_GESTURES  1
+#define EB_SENSOR_MOTION    2
+
+/* What the robot noticed, as of the last frame sent. Each pointer may be NULL.
+ *   event    the last thing (enum eb_event)
+ *   count    one more with each, from 15 back to 0: when it changes, there is
+ *            something new, maybe the same thing again
+ *   held     1 while somebody has the robot in their hands
+ *   accel    the acceleration in g: forwards, to the robot's left, and up;
+ *            0, 0, 1 when it stands still
+ *   sensors  which of them answer: EB_SENSOR_GESTURES, EB_SENSOR_MOTION
+ * EB_ERR_NOT_SUPPORTED as eb_get_health(). */
+EB_API int eb_get_senses(eb_robot *bot, int *event, int *count, int *held, float accel[3],
+			 int *sensors);
+
+/* The name of an event, such as "wave" or "picked_up"; "" for no event. */
+EB_API const char *eb_event_name(int event);
+
 /* Raw access to the 32-byte block sent with the frames: copies `len`
  * bytes (at most 32) to its start. eb_set_joints() writes bytes 0 to 24,
  * and eb_set_hold() bytes 25 and 26. */
@@ -165,6 +203,11 @@ EB_API uint32_t eb_frames(const eb_robot *bot);
 /* "loopback" only: the last whole frame and extra block the emulated robot
  * received (either pointer may be NULL). EB_ERR_INVALID for other robots. */
 EB_API int eb_loopback_received(eb_robot *bot, uint8_t *rgb, uint8_t extra[EB_EXTRA_BYTES]);
+
+/* "loopback" only: have the emulated robot notice something (enum eb_event),
+ * as if there were a hand, or somebody lifted it. The next frame's status has
+ * it. EB_ERR_INVALID for other robots and events. */
+EB_API int eb_loopback_notice(eb_robot *bot, int event);
 
 #ifdef __cplusplus
 }

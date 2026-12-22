@@ -5,9 +5,11 @@
  *
  *   electronbot-cli [--robot WHERE] check
  *   electronbot-cli [--robot WHERE] [--enable] pattern [FRAMES]
+ *   electronbot-cli [--robot WHERE] senses [SECONDS]
  *
  * WHERE as for eb_connect(): usb (the default), usb:VVVV:PPPP, loopback.
- * Exit status: 0 done, 1 a frame failed, 2 no robot, 3 bad arguments.
+ * Exit status: 0 done, 1 a frame failed or a sensor does not answer, 2 no
+ * robot, 3 bad arguments.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +36,17 @@ static double now(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec + ts.tv_nsec / 1e9;
+#endif
+}
+
+static void rest_ms(int ms)
+{
+#ifdef _WIN32
+	Sleep((DWORD)ms);
+#else
+	struct timespec ts = { ms / 1000, ms % 1000 * 1000000L };
+
+	nanosleep(&ts, NULL);
 #endif
 }
 
@@ -83,14 +96,26 @@ static void print_bits(const char *what, int bits)
 	printf("\n");
 }
 
+/* Whether both sensors answer. */
+static int print_sensors(int sensors)
+{
+	printf("gesture sensor: %s, motion sensor: %s\n",
+	       sensors & EB_SENSOR_GESTURES ? "ok" : "no answer",
+	       sensors & EB_SENSOR_MOTION ? "ok" : "no answer");
+	return sensors == (EB_SENSOR_GESTURES | EB_SENSOR_MOTION);
+}
+
 static void print_health(eb_robot *bot)
 {
-	int blocked, missing;
+	int blocked, missing, sensors;
 
 	/* The original firmware says nothing of this. */
 	if (eb_get_health(bot, &blocked, &missing, NULL) == EB_OK) {
 		print_bits("servos that do not answer", missing);
 		print_bits("blocked joints", blocked);
+	}
+	if (eb_get_senses(bot, NULL, NULL, NULL, NULL, &sensors) == EB_OK) {
+		print_sensors(sensors);
 	}
 }
 
@@ -148,11 +173,83 @@ static int run_pattern(eb_robot *bot, int frames, int enable)
 	return 0;
 }
 
+/* One frame, with the motors off. */
+static int one_frame(eb_robot *bot)
+{
+	int r = eb_sync(bot);
+
+	return r == EB_OK ? eb_wait(bot) : r;
+}
+
+static void print_accel(eb_robot *bot)
+{
+	float a[3];
+
+	eb_get_senses(bot, NULL, NULL, NULL, a, NULL);
+	printf("  acceleration: %.2f g forwards, %.2f to its left, %.2f up%s\n", a[0], a[1], a[2],
+	       a[0] * a[0] + a[1] * a[1] < 0.04f && a[2] > 0.8f && a[2] < 1.2f ? " (standing still)" : "");
+}
+
+/* What the robot notices, as it happens. */
+static int run_senses(eb_robot *bot, int seconds)
+{
+	/* The emulated robot has nobody around: it is told what to notice, twice a second. */
+	static const int script[] = { EB_EVENT_WAVE, EB_EVENT_PICKED_UP, EB_EVENT_PUT_DOWN };
+	const float zero[EB_JOINT_COUNT] = { 0 };
+	int event, count, held, before, sensors, seen = 0;
+	size_t told = 0;
+	double start, t = 0.0, said = 0.0;
+	int r;
+
+	eb_set_image(bot, image);
+	eb_set_joints(bot, zero, 0);
+	r = one_frame(bot);
+	if (r == EB_OK && eb_get_senses(bot, NULL, &before, NULL, NULL, &sensors) != EB_OK) {
+		printf("FAIL: this robot's firmware does not read its sensors\n");
+		return 1;
+	}
+	if (r == EB_OK) {
+		sensors = print_sensors(sensors);
+		print_accel(bot);
+		printf("for %d s: pass a hand in front of its chest, lift it, shake it, put it down\n", seconds);
+	}
+	start = now();
+	while (r == EB_OK && (t = now() - start) < seconds) {
+		if (told < sizeof(script) / sizeof(script[0]) && t > 0.5 * (told + 1) &&
+		    eb_loopback_notice(bot, script[told]) == EB_OK) {
+			told++;
+		}
+		r = one_frame(bot);
+		eb_get_senses(bot, &event, &count, &held, NULL, NULL);
+		if (r == EB_OK && count != before) {
+			before = count;
+			seen++;
+			printf("  %.1f s: ", t);
+			for (const char *c = eb_event_name(event); *c != '\0'; c++) {
+				putchar(*c == '_' ? ' ' : *c);
+			}
+			printf("%s\n", held ? " (in somebody's hands)" : "");
+		} else if (r == EB_OK && t - said >= 2.0) {
+			said = t;       /* to see which way is up */
+			print_accel(bot);
+		}
+		fflush(stdout);
+		rest_ms(30);
+	}
+	if (r != EB_OK) {
+		printf("FAIL: %s (%s)\n", eb_strerror(r), eb_last_error(bot));
+		return 1;
+	}
+	printf("%s: it noticed %d things\n", sensors ? "ok" : "FAIL: a sensor does not answer", seen);
+	return sensors ? 0 : 1;
+}
+
 static int usage(void)
 {
 	fprintf(stderr,
 		"usage: electronbot-cli [--robot WHERE] [--enable] check\n"
 		"       electronbot-cli [--robot WHERE] [--enable] pattern [FRAMES]\n"
+		"       electronbot-cli [--robot WHERE] senses [SECONDS]\n"
 		"WHERE: usb (default), usb:VVVV:PPPP or loopback\n");
 	return 3;
 }
@@ -162,7 +259,7 @@ int main(int argc, char **argv)
 	const char *where = NULL;
 	const char *command = NULL;
 	int enable = 0;
-	int frames = 150;
+	int number = 0;
 	eb_robot *bot;
 	int r;
 
@@ -173,14 +270,15 @@ int main(int argc, char **argv)
 			enable = 1;
 		} else if (command == NULL && argv[i][0] != '-') {
 			command = argv[i];
-		} else if (command != NULL && strcmp(command, "pattern") == 0 && argv[i][0] != '-') {
-			frames = atoi(argv[i]);
+		} else if (command != NULL && strcmp(command, "check") != 0 && number == 0 &&
+			   atoi(argv[i]) > 0) {
+			number = atoi(argv[i]);
 		} else {
 			return usage();
 		}
 	}
-	if (command == NULL || frames <= 0 ||
-	    (strcmp(command, "check") != 0 && strcmp(command, "pattern") != 0)) {
+	if (command == NULL || (strcmp(command, "check") != 0 && strcmp(command, "pattern") != 0 &&
+				strcmp(command, "senses") != 0)) {
 		return usage();
 	}
 
@@ -196,8 +294,13 @@ int main(int argc, char **argv)
 		eb_free(bot);
 		return 2;
 	}
-	r = strcmp(command, "check") == 0 ? run_check(bot, enable)
-					  : run_pattern(bot, frames, enable);
+	if (strcmp(command, "check") == 0) {
+		r = run_check(bot, enable);
+	} else if (strcmp(command, "pattern") == 0) {
+		r = run_pattern(bot, number > 0 ? number : 150, enable);
+	} else {
+		r = run_senses(bot, number > 0 ? number : 30);
+	}
 	eb_free(bot);
 	return r;
 }

@@ -27,6 +27,10 @@ FRAME_BYTES = WIDTH * HEIGHT * 3
 JOINTS = 6
 EXTRA_BYTES = 32
 
+# What the robot notices (enum eb_event). Left and right are those of who stands before it.
+EVENTS = (None, "up", "down", "left", "right", "near", "away", "clockwise", "counterclockwise", "wave",
+          "picked_up", "put_down", "shaken")
+
 # Result codes (enum eb_result in electronbot.h).
 OK = 0
 ERR_INVALID = -1
@@ -128,6 +132,8 @@ def _declare(lib):
         "eb_set_joints": ([p, ctypes.POINTER(f), i], i),
         "eb_set_hold": ([p, f], i),
         "eb_get_health": ([p] + 3 * [ctypes.POINTER(i)], i),
+        "eb_get_senses": ([p] + 3 * [ctypes.POINTER(i)] + [ctypes.POINTER(f), ctypes.POINTER(i)], i),
+        "eb_event_name": ([i], ctypes.c_char_p),
         "eb_set_extra": ([p, ctypes.c_char_p, ctypes.c_size_t], i),
         "eb_sync": ([p], i),
         "eb_wait": ([p], i),
@@ -135,6 +141,7 @@ def _declare(lib):
         "eb_get_extra": ([p, ctypes.c_char_p], i),
         "eb_frames": ([p], ctypes.c_uint32),
         "eb_loopback_received": ([p, ctypes.c_char_p, ctypes.c_char_p], i),
+        "eb_loopback_notice": ([p, i], i),
     }
     for name, (args, result) in functions.items():
         try:
@@ -268,6 +275,26 @@ class Robot:
         numbers = [[j + 1 for j in range(JOINTS) if bits.value >> j & 1] for bits in (blocked, missing)]
         return {"blocked": numbers[0], "missing": numbers[1], "parked": bool(parked.value)}
 
+    def senses(self):
+        """What the robot noticed, as of the last frame:
+
+            {"event": "wave", "count": 3, "held": False, "accel": [0.0, 0.0, 1.0],
+             "gestures": True, "motion": True}
+
+        `event` is the last thing (EVENTS; None at first), and `count` goes up by one with
+        each, from 15 back to 0. `held`: somebody has it in their hands. `accel`: in g,
+        forwards, to the robot's left, and up. The last two: whether each sensor answers.
+        None if the robot does not say, as health()."""
+        event, count, held, sensors = (ctypes.c_int() for _ in range(4))
+        accel = (ctypes.c_float * 3)()
+        result = self._lib.eb_get_senses(self._handle(), event, count, held, accel, sensors)
+        if result == ERR_NOT_SUPPORTED:
+            return None
+        self._check(result)
+        return {"event": EVENTS[event.value] if event.value < len(EVENTS) else None, "count": count.value,
+                "held": bool(held.value), "accel": list(accel), "gestures": bool(sensors.value & 1),
+                "motion": bool(sensors.value & 2)}
+
     def extra(self):
         """The robot's last 32-byte status block, raw."""
         out = ctypes.create_string_buffer(EXTRA_BYTES)
@@ -280,6 +307,13 @@ class Robot:
         extra = ctypes.create_string_buffer(EXTRA_BYTES)
         self._check(self._lib.eb_loopback_received(self._handle(), frame, extra))
         return frame.raw, extra.raw
+
+    def loopback_notice(self, event):
+        """Robot("loopback") only: have it notice something (EVENTS), as if there were a
+        hand, or somebody lifted it."""
+        if event is None or event not in EVENTS:
+            raise ValueError(f"no such event: {event!r} (there are: {', '.join(EVENTS[1:])})")
+        self._check(self._lib.eb_loopback_notice(self._handle(), EVENTS.index(event)))
 
     # ---------------------------------------------------------------------
 

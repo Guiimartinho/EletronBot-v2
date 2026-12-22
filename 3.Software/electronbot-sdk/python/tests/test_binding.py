@@ -141,6 +141,27 @@ def test_the_health_bits_are_joint_numbers(bot, monkeypatch):
     assert bot.health() == {"blocked": [1, 6], "missing": [2, 3], "parked": True}
 
 
+def test_what_the_robot_notices(bot):
+    assert bot.senses() is None                     # nothing said yet
+    bot.sync()
+    bot.wait()
+    assert bot.senses() == {"event": None, "count": 0, "held": False, "accel": [0, 0, 1], "gestures": True, "motion": True}
+    for number, (event, held) in enumerate((("wave", False), ("picked_up", True), ("shaken", True), ("put_down", False)), 1):
+        bot.loopback_notice(event)
+        bot.sync()
+        bot.wait()
+        said = bot.senses()
+        assert (said["event"], said["count"], said["held"]) == (event, number, held)
+    for wrong in (None, "sneeze"):
+        with pytest.raises(ValueError):
+            bot.loopback_notice(wrong)
+
+
+def test_the_events_have_the_same_names_in_c(library):
+    lib = eb.load_library(library)
+    assert [lib.eb_event_name(i).decode() or None for i in range(len(eb.EVENTS) + 1)] == [*eb.EVENTS, None]
+
+
 def test_an_older_library_says_so():
     class Old:
         def __getattr__(self, name):

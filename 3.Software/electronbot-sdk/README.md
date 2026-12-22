@@ -107,6 +107,7 @@ with Robot() as bot:
     print(bot.joints())
     bot.set_hold(2)                       # if this program dies, go to rest in 2 s
     print(bot.health())                   # {"blocked": [], "missing": [], "parked": False}
+    print(bot.senses())                   # {"event": "wave", "count": 1, "held": False, ...}
 ```
 
 - One `eb_sync()` sends one frame: the image, the six set-points and the
@@ -122,6 +123,12 @@ with Robot() as bot:
   it goes to rest until the next frame. `eb_get_health()` says which joints are blocked and
   which servos do not answer. Both need [this project's firmware](../../2.Firmware/electronbot-zephyr/README.md#protecting-the-robot);
   with the original one, the first does nothing and the second returns `EB_ERR_NOT_SUPPORTED`.
+- `eb_get_senses()` says what the robot noticed, with this project's firmware too: a hand that
+  passes, comes near, goes round or waves, and somebody who lifts it, shakes it or puts it down
+  ([how it knows](../../2.Firmware/electronbot-zephyr/README.md#what-it-notices)). The count goes
+  up by one with each, so two waves in a row are two. It also says whether somebody has the robot
+  in their hands, how it leans, and whether the two sensors answer. `eb_loopback_notice()` has
+  the emulated robot notice something.
 - The joints, in degrees, with the ranges the firmware moves them in. Left and
   right are the robot's own.
 
@@ -162,12 +169,13 @@ written for the original SDK, at another robot.
 ```text
 electronbot-cli check              one black frame, motors off; prints the measured joints
 electronbot-cli pattern [FRAMES]   colour bars with a moving line (150 frames by default)
+electronbot-cli senses [SECONDS]   what the robot notices, as it happens (30 s by default)
   --robot WHERE                    as above
   --enable                         motors on, holding every joint at 0 degrees
 ```
 
-It exits with 0 when the robot answered, 1 when a frame failed and 2 when there
-is no robot.
+It exits with 0 when the robot answered, 1 when a frame failed or, for `senses`, a
+sensor does not answer, and 2 when there is no robot.
 
 ## Coming from the original SDK
 
