@@ -483,7 +483,7 @@ def start_program(*args, **env):
                             stderr=subprocess.STDOUT, text=True, env={**os.environ, **env})
 
 
-def test_the_program(studio):
+def test_the_program(studio, monkeypatch):
     broker, url = SmallBroker("ana", "s3cret"), f"http://127.0.0.1:{studio.port}"
     where = {"EB_BROKER": f"127.0.0.1:{broker.port}", "EB_USER": "ana"}
     try:
@@ -494,6 +494,9 @@ def test_the_program(studio):
         assert child.wait(15) == 0 and broker.kept["electronbot/status"] == b"offline"
         wrong = start_program("--studio", url, EB_PASSWORD="x", **where)
         assert wrong.stdout.read().split("\n")[-2] == "@broker_refused" and wrong.wait(15) == 1
+        monkeypatch.setattr("ebstudio.server._is_local", lambda address: False)     # a Studio on another computer
+        shut = start_program("--studio", url, EB_PASSWORD="s3cret", **where)
+        assert "it needs the Studio's key (--key)" in shut.stdout.read() and shut.wait(15) == 2
         assert start_program("--forget", EB_PASSWORD="s3cret", **where).wait(20) == 0
         assert CONFIG not in broker.kept
     finally:

@@ -188,6 +188,23 @@ def test_the_client(server):
     assert c.state()["motors"]
 
 
+def test_where_the_studio_is(server, monkeypatch, capsys):
+    url, studio, *_ = server
+    c = client.Client("http://192.0.2.7:8023/?key=a%20key")                 # as its page shows it
+    assert (c.host, c.port, c.headers) == ("192.0.2.7", 8023, {"Authorization": "Bearer a key"})
+    assert client.Client("http://192.0.2.7/?key=old", "new").headers == {"Authorization": "Bearer new"}
+    monkeypatch.delenv("EBSTUDIO_URL", raising=False)
+    assert (client.Client().host, client.Client().port, client.Client().headers) == ("127.0.0.1", 8023, {})
+    assert not client.Client("http://127.0.0.1:9").ready(0.1) and "start it first" in capsys.readouterr().out
+    # On another computer it asks for the key.
+    monkeypatch.setattr("ebstudio.server._is_local", lambda address: False)
+    studio.door.url, studio.door.key = "http://192.0.2.7/", "k3y"
+    monkeypatch.setenv("EBSTUDIO_URL", url)
+    assert not client.Client().ready() and "it needs the Studio's key (--key)" in capsys.readouterr().out
+    monkeypatch.setenv("EBSTUDIO_URL", url + "/?key=k3y")
+    assert client.Client().ready() and capsys.readouterr().out == ""
+
+
 def test_a_camera_picture_goes_only_to_pages_on_this_computer(server, monkeypatch):
     import aiohttp
 

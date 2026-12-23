@@ -156,8 +156,9 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--copy", action="store_true", help="your right arm moves its right arm (default: as a mirror)")
     parser.add_argument("--no-face", action="store_true", help="leave the robot's expression alone")
     parser.add_argument("--fps", type=float, default=20.0, help="at most this many pictures a second (20)")
-    parser.add_argument("--studio", default=URL, metavar="URL", help=f"the Studio's address ({URL})")
-    parser.add_argument("--key", default=None, help="the Studio's key, if it is on another computer")
+    parser.add_argument("--studio", default=None, metavar="URL",
+                        help=f"the Studio's address (EBSTUDIO_URL, or else {URL}); as its page shows it, if it is on another computer")
+    parser.add_argument("--key", default=None, help="the key of a Studio on another computer, if it is not in its address")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)    # started by the Studio
     return parser.parse_args(argv)
 
@@ -166,8 +167,7 @@ def main(argv=None) -> int:
     args = parse(argv)
     ended = leash() if args.child else threading.Event()
     studio = Client(args.studio, args.key)
-    if not studio.wait(5):
-        print(f"no Studio at {args.studio}: start it first (python 3.Software/studio/studio.py)")
+    if not studio.ready():
         return 2
     if models.missing():
         say("models")
