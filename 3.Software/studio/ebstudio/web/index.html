@@ -27,13 +27,13 @@
   </div>
   <button type="button" id="door" class="chip" popovertarget="door-menu" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.6"/><path d="M7 12.3h2"/></svg><span data-i18n="phone"></span></button>
   <div id="door-menu" class="menu" popover>
-    <label class="switch"><input type="checkbox" role="switch" id="door-on"><i></i><span data-i18n="door"></span></label>
+    <label class="switch" id="door-switch"><input type="checkbox" role="switch" id="door-on"><i></i><span data-i18n="door"></span></label>
     <p id="door-help" data-i18n="door_help"></p>
     <div id="door-open" hidden>
       <img id="door-code" alt="" width="200" height="200">
       <p data-i18n="door_scan"></p>
       <code id="door-url"></code>
-      <p data-i18n="door_lock"></p>
+      <p id="door-lock"></p>
     </div>
   </div>
   <label class="switch"><span data-i18n="motors"></span><input type="checkbox" role="switch" id="motors"><i></i></label>
@@ -95,6 +95,7 @@
         </div>
       </div>
       <div id="apps"></div>
+      <p class="note" id="apps-away" data-i18n="apps_away" hidden></p>
     </div>
     <div id="page-alone" role="tabpanel" aria-labelledby="tab-alone" hidden>
       <p class="note" data-i18n="alone_help"></p>

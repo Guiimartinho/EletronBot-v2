@@ -2,9 +2,14 @@
 import asyncio
 import io
 import json
+import os
 import re
+import shutil
 import socket
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
 import aiohttp
@@ -18,6 +23,7 @@ from ebstudio import __main__ as program
 from ebstudio import door as doors
 from ebstudio import server
 from ebstudio.apps import APPS, Apps
+from ebstudio.client import Client
 from ebstudio.door import Door
 from ebstudio.engine import Engine
 from ebstudio.faces import LOOKS
@@ -365,6 +371,27 @@ def test_another_device_needs_the_key(tmp_path):
     serve(test, tmp_path, key="s3cret")
 
 
+def test_on_a_server(tmp_path):
+    """Open from the start, with nobody at the computer: each page shows the next device the way
+    that it came by itself. It opens no other doors."""
+    pytest.importorskip("segno")
+
+    async def test(client, studio):
+        studio.door.always = True
+        for host in ("192.0.2.7:8023", "robot.home:8023"):
+            guest = {"Host": host, "Authorization": "Bearer s3cret"}
+            state = await (await client.get("/api/state", headers=guest)).json()
+            assert not state["here"] and state["door"] == f"http://{host}/?key=s3cret" and state["apps"] == {}
+            async with client.ws_connect("/api/ws", headers=guest) as ws:
+                assert (await until(ws, of("state")))["door"] == state["door"]
+            r = await client.get("/api/door.svg", headers=guest)
+            assert r.status == 200 and await r.read() == Door.svg(state["door"])
+            r = await client.post("/api/door", headers=guest, json={"on": False})
+            assert r.status == 400 and studio.door.url
+        assert (await client.get("/api/door.svg", headers={"Host": "192.0.2.7:8023"})).status == 403
+    serve(test, tmp_path, key="s3cret")
+
+
 def test_the_door(tmp_path):
     """It opens and closes with real connections, at another of this computer's own addresses."""
     async def run():
@@ -432,8 +459,8 @@ def test_the_code_says_the_address():
     cv2 = pytest.importorskip("cv2")
     segno = pytest.importorskip("segno")
     door = Door(8023)
-    door.url = f"http://192.168.0.123:8023/?key={door.key}"
-    svg = door.svg().decode()
+    door.url = door.at("192.168.0.123:8023")
+    svg = door.svg(door.url).decode()
     # The path of the drawing, back to an image: each line of it is a run of dark modules.
     size = int(re.search(r'viewBox="0 0 (\d+) ', svg).group(1))
     image, x, y = np.full((size, size), 255, np.uint8), 0.0, 0.0
@@ -450,14 +477,18 @@ def test_the_code_says_the_address():
     assert (image[2:-2, 2:-2] == np.where(np.array([list(row) for row in segno.make(door.url, error="m").matrix]), 0, 255)).all()
     text, *_ = cv2.QRCodeDetector().detectAndDecode(cv2.resize(image, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))
     assert text == door.url
+    assert Door(8023, "a key & more").at("server:80") == "http://server:80/?key=a%20key%20%26%20more"
 
 
 # ----------------------------------------------------------------- program
 
 
-def test_the_options(capsys):
+def test_the_options(capsys, monkeypatch):
     args = program.parse([])
-    assert (args.robot, args.port, args.lan, args.key, args.no_browser) == (None, 8023, False, None, False)
+    assert (args.robot, args.port, args.lan, args.key, args.address, args.no_browser) == (None, 8023, False, None, "", False)
+    monkeypatch.setenv("EBSTUDIO_KEY", "k3y")
+    monkeypatch.setenv("EBSTUDIO_ADDRESS", "server:80")
+    assert (program.parse([]).key, program.parse([]).address) == ("k3y", "server:80")
     assert program.parse(["--lan", "--key", "x", "--robot", "usb:1001:8023"]).key == "x"
     with pytest.raises(SystemExit):
         program.parse(["--robot", "moon"])
@@ -477,13 +508,15 @@ def test_the_next_free_port():
         second.close()
 
 
-@pytest.mark.parametrize("lan", [False, True])
-def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("lan, address", [(False, ""), (True, ""), (True, "server:9000")])
+def test_from_start_to_end(lan, address, tmp_path, capsys, monkeypatch):
     opened = []
     monkeypatch.setattr(program.webbrowser, "open", opened.append)
-    args = program.parse(["--robot", "loopback", "--moves", str(tmp_path), *(["--lan", "--key", "k3y"] if lan else [])])
+    args = program.parse(["--robot", "loopback", "--moves", str(tmp_path), "--address", address,
+                          *(["--lan", "--key", "k3y"] if lan else [])])
     args.port = 0
-    monkeypatch.setattr(doors.Door.__init__, "__defaults__", (None, lambda: "127.0.0.2"))
+    # Its default address: never the real one, which would open this computer to the network.
+    monkeypatch.setattr(doors.Door.__init__, "__defaults__", (None, lambda: "127.0.0.2", "", False))
 
     async def use(url, studio):
         async with aiohttp.ClientSession() as http:
@@ -493,17 +526,56 @@ def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
                 if state["robot"]["connected"]:
                     break
                 await asyncio.sleep(0.05)
-            assert state["robot"]["emulated"]
+            assert state["robot"]["emulated"] and studio.door.always == lan
             async with http.get(url) as r:
                 assert "ElectronBot Studio" in await r.text()
+            if lan:                                                     # there, wherever the others find it
+                assert reachable("127.0.0.2", studio.door.site._sock.getsockname()[1])
 
     asyncio.run(asyncio.wait_for(program.serve(args, use), 30))
     printed = capsys.readouterr().out
     assert opened and opened[0] in printed
-    assert ("http://127.0.0.2:" in printed and "?key=k3y" in printed) == lan
+    assert (f"http://{address or '127.0.0.2:'}" in printed and "/?key=k3y" in printed) == lan
     host, port = re.search(r"http://([\d.]+):(\d+)/", printed).groups()
     with socket.socket() as s:                                          # it let the port go
         assert s.connect_ex((host, int(port))) != 0
+
+
+def test_the_container_has_all_that_it_needs(tmp_path):
+    """The Studio starts, and makes a clip, with nothing but the files that its Dockerfile puts in the container."""
+    software = Path(program.__file__).resolve().parents[2]
+    recipe = (software / "studio/Dockerfile").read_text(encoding="utf-8")
+    for source, target in re.findall(r"^COPY (?!--from)(\S+) /(app/\S*)$", recipe, re.MULTILINE):
+        if (software / source).is_dir():
+            shutil.copytree(software / source, tmp_path / target, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            (tmp_path / target).mkdir(parents=True, exist_ok=True)
+            shutil.copy(software / source, tmp_path / target)
+    _, *command = json.loads(re.search(r"^CMD (.+)$", recipe, re.MULTILINE).group(1))
+    assert command[command.index("--moves") + 1] == "/moves" and "--lan" in command
+    command = [str(tmp_path / "moves") if a == "/moves" else a for a in command if a != "--lan"]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "ELECTRONBOT_SDK")}
+    with subprocess.Popen([sys.executable, *command, "--robot", "loopback", "--port", "8060"], cwd=tmp_path / "app/studio",
+                          env={**env, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as p:
+        try:
+            first = p.stdout.readline()
+            studio = Client(re.search(r"http://\S+", first).group(), timeout=30)
+            assert studio.wait() and b"ElectronBot Studio" in studio.request("GET", "/")
+            picture = io.BytesIO()
+            Image.new("RGB", (240, 240), (255, 0, 0)).save(picture, "PNG")
+            assert until_true(lambda: studio.state()["robot"]["connected"])
+            assert studio.keep(picture.getvalue(), title="red") in [c["name"] for c in studio.clips()["clips"]]
+        finally:
+            p.terminate()
+
+
+def until_true(wanted, seconds=8.0):
+    end = time.monotonic() + seconds
+    while not wanted():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def test_the_launcher_is_the_program():
