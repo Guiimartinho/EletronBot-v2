@@ -57,8 +57,8 @@ These people contributed to the original, and their work is in it too:
 | **Servo firmware** | For the STM32F042, in HAL and LL versions | The original stays; a Zephyr version is a reference for a larger chip |
 | **Boards** | Altium Designer, and Gerber files | Also in KiCad 10, which is free: the same connections and routing, [3D images](1.Hardware/kicad/README.md#in-3d), STEP and GLB |
 | **Mechanics** | The CAD model (STEP and Fusion 360) | Also 17 parts ready to print, with the list of what to buy, and the animation above |
-| **Animation studio** | Electron Studio, on Unity | [ElectronBot Studio](3.Software/studio/), in the browser: the robot in 3D, 18 expressions, moves to play, make and record, and an API for other programs |
-| **Tests** | A display test, run by hand on the robot | 523 Python tests, 121 firmware tests on emulated hardware and 24 tests of the PC library, run in one Docker container that publishes a report |
+| **Animation studio** | Electron Studio, on Unity | [ElectronBot Studio](3.Software/studio/), in the browser: the robot in 3D, 18 expressions, moves to play, make and record, and an API for other programs. It runs on your computer, or [on a server](3.Software/studio/README.md#on-a-server) for every browser at home |
+| **Tests** | A display test, run by hand on the robot | 530 Python tests, 121 firmware tests on emulated hardware and 24 tests of the PC library, run in one Docker container that publishes a report |
 | **Guides** | README in Chinese and English | Setup and calibration on Windows and Linux, architecture, USB protocol, and the status of each part |
 
 > **This version has not run on a real robot yet.** Everything in its column was checked with tests and emulation. The `STATUS.md` file of each folder says what still waits for the hardware.
@@ -99,7 +99,7 @@ python main.py --sim --preview --no-vcam
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | The PC library: C on libusb-1.0, a Python binding, a command-line tool, and an emulated robot | Builds with Visual Studio, MinGW-w64 and GCC, and passes its tests, on Windows 10 and Linux |
 | [`3.Software/home-assistant/`](3.Software/home-assistant/) | The robot in Home Assistant, by MQTT: messages, expressions, moves, joints, and its display | 50 tests, with Mosquitto; a real Home Assistant 2026.4 |
 | [`3.Software/pc-events/`](3.Software/pc-events/) | Reacting to the computer: music, notifications, meetings, commands | 32 tests, with songs whose beat is known, on Windows 10 and Linux |
-| [`3.Software/studio/`](3.Software/studio/) | The Studio: the robot in 3D in the browser, its expressions and moves, and an API for other programs | 120 tests, with the emulated robot, on Windows 10 and Linux; the page used in Chrome |
+| [`3.Software/studio/`](3.Software/studio/) | The Studio: the robot in 3D in the browser, its expressions and moves, and an API for other programs | 127 tests, with the emulated robot, on Windows 10 and Linux; the page used in Chrome, also from a server |
 | [`3.Software/mimic/`](3.Software/mimic/) | The robot imitates you: your pose and your face, from a camera | 16 tests, against a drawn person whose angles are known, on Windows 10 and Linux |
 | [`3.Software/voice-assistant/`](3.Software/voice-assistant/) | Talk with the robot | 54 tests; a synthetic voice's commands understood 97 times out of 100, on Windows 10 |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | The webcam that follows your face, with an emulator of the robot | 114 tests and a full run against the emulator, on Windows 10 and Linux |
@@ -115,7 +115,7 @@ Everything that can be checked without the robot runs in [`6.Tests/ci/`](6.Tests
 | Stage | What runs | Last result |
 |---|---|---|
 | `sdk` | The PC library, built for Linux and tested, then built for Windows x64 | 24 tests pass; 98% line coverage |
-| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 519 tests pass and 4 are skipped; 94% line coverage |
+| `python` | `pytest` over `2.Firmware`, `3.Software`, `4.CAD-Model` and `6.Tests/bring-up` | 526 tests pass and 4 are skipped; 94% line coverage |
 | `webcam` | The webcam app driving its emulated robot through a 14 s visit | The face is found in all 345 frames in which the person is in view, and never while they are away |
 | `zephyr` | The firmware against an emulated display, servos, sensors, microSD card, flash and USB host (Twister, `native_sim`) | 121 tests pass; 96% line coverage of the firmware sources |
 | `builds` | The firmware for the real boards, and the head's update file | Head: 175 KB of flash, and 27 KB for its bootloader; servo: 55 KB |

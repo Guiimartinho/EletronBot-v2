@@ -25,8 +25,9 @@ internet. The robot is the one on USB if there is one, or else an emulated one:
 |---|---|
 | `--robot usb`, `usb:VVVV:PPPP`, `loopback` | This robot only. `loopback` is the emulated one |
 | `--sdk PATH` | The [host SDK](../electronbot-sdk/README.md#build)'s library. A robot on USB needs it; the emulated robot also works without it |
-| `--lan` | Lets other devices in [from the start](#from-the-phone), not only when the page is told to |
+| `--lan` | Lets other devices in [from the start](#from-the-phone), not only when the page is told to. Their pages show the code for the next one |
 | `--key KEY` | The key for those devices. Without it, there is a new one each time |
+| `--address HOST:PORT` | Where those devices find it, when that is not this computer's own address: [in a container](#on-a-server) |
 | `--moves FOLDER` | Where your moves are saved, and what you write for the modes, such as a password (`my-moves/`, here) |
 | `--port N`, `--no-browser` | Another port; do not open the page |
 
@@ -77,6 +78,34 @@ at it, on the same Wi-Fi network: the same page opens there, and a finger moves 
 - Windows may ask whether Python can use the network: allow it on private networks.
 - The connection is not encrypted. Use it on a network that you trust.
 
+### On a server
+
+On a computer that is always on, the Studio opens in every browser of the network. With
+[Docker](https://docs.docker.com/engine/install/), in this folder:
+
+1. Write a key of your own in a file named `.env`: `EBSTUDIO_KEY=a-key-of-yours`. Use letters and digits, and
+   nothing that is easy to guess.
+2. `docker compose up -d --build`
+3. Open `http://SERVER:8023/?key=a-key-of-yours`, with the server's name or address.
+
+The browser remembers the key for 30 days, and *Phone* shows the code for the next device.
+
+- **The robot** is an emulated one, which rests while nobody uses it: 1 % of one processor core, and 40 MB. For
+  one on the server's USB, uncomment its lines in [`compose.yaml`](compose.yaml); that has not been tried yet.
+- **Every browser is another device**, and [some things](#from-the-phone) are not for those. The modes that are programs
+  run on your computer, where the camera and the microphone are, and move the server's robot:
+
+  ```bash
+  python 3.Software/mimic/mimic.py --studio "http://SERVER:8023/?key=a-key-of-yours"
+  ```
+
+  The server gets what the robot has to do, not the camera's picture or the sound. With that address in the
+  variable `EBSTUDIO_URL`, no program needs `--studio`.
+- **Your moves** are in the volume `electronbot-studio-moves`. They stay when the container is made again, as step 2
+  does after an update.
+- `EBSTUDIO_PORT=8080`, also in `.env`, is another port.
+- `docker compose down --rmi all` removes it. With `-v`, your moves too.
+
 ## What keeps the robot safe
 
 Whatever asks for a movement, the engine sends the robot only positions that:
@@ -110,7 +139,7 @@ Any program can do what the page does. `POST /api/COMMAND` takes a JSON object:
 | `react` | `{"on": true}` | Whether it answers by itself to what it notices. The Studio remembers it |
 | `notice` | `{"event": "wave"}` | Have the emulated robot notice something: `up`, `down`, `left`, `right`, `near`, `away`, `clockwise`, `counterclockwise`, `wave`, `picked_up`, `put_down`, `shaken` |
 | `app` | `{"name": "mimic", "on": true, "camera": "0"}` | Turn one of the modes on or off. Only from this computer |
-| `door` | `{"on": true}` | Let other devices in, or not. Only from this computer; the address is in the state, in `door` |
+| `door` | `{"on": true}` | Let other devices in, or not. Only from this computer. The address is in the state, in `door`; with `--lan`, for the other devices too |
 | `robot` | `{"where": "usb"}` | Change to another robot: `auto`, `usb`, `usb:VVVV:PPPP`, `loopback` |
 | `card` | `{"text": "14:30", "title": "Meeting", "icon": "calendar", "color": "#5fd7ff", "seconds": 5}` | A few words on the display. Icons: `battery`, `bell`, `calendar`, `check`, `chip`, `clock`, `cross`, `home`, `light`, `message`, `music`, `warm`, `warning` |
 | `picture` | An image as the body, `?seconds=5` | On the display. `clear` takes it, or a card, away |
@@ -144,6 +173,8 @@ curl -X POST http://127.0.0.1:8023/api/picture --data-binary @photo.jpg
   from ebstudio.client import Client
   Client().call("play", name="wave")
   ```
+
+  For a Studio on another computer, give `Client()` the address that its page shows in *Phone*.
 
 **Who may use it.** Programs and browsers on this computer. Another device needs to be
 [let in](#from-the-phone), and the key, in the address (`?key=...`) or as `Authorization: Bearer KEY`.
@@ -180,6 +211,7 @@ where it was.
 | `ebstudio/client.py` | The API for Python programs |
 | `ebstudio/apps.py` | Starts and stops the modes, and keeps what you write for them |
 | `ebstudio/web/` | The page: plain JavaScript, no build step. `vendor/` has [three.js](https://threejs.org) (MIT) |
+| `Dockerfile`, `compose.yaml` | The Studio [on a server](#on-a-server) |
 | `tools/build_model.py` | Makes the 3D model from the CAD export and the boards' pictures |
 | `tools/build_three.py` | Bundles three.js, pinned and checked |
 

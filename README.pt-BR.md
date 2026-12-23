@@ -57,8 +57,8 @@ Estas pessoas contribuíram com o original, e o trabalho delas também está nel
 | **Firmware dos servos** | Para o STM32F042, em versões HAL e LL | O original continua valendo; há uma versão em Zephyr como referência para um chip maior |
 | **Placas** | Altium Designer e arquivos Gerber | Também em KiCad 10, que é gratuito: as mesmas ligações e trilhas, [imagens em 3D](1.Hardware/kicad/README.md#in-3d), STEP e GLB |
 | **Mecânica** | O modelo CAD (STEP e Fusion 360) | Também 17 peças prontas para imprimir, com a lista do que comprar, e a animação acima |
-| **Estúdio de animação** | Electron Studio, em Unity | [ElectronBot Studio](3.Software/studio/), no navegador: o robô em 3D, 18 expressões, movimentos para tocar, criar e gravar, e uma API para outros programas |
-| **Testes** | Um teste do visor, feito à mão com o robô | 523 testes em Python, 121 testes de firmware em hardware emulado e 24 testes da biblioteca, rodando num único contêiner Docker que publica um relatório |
+| **Estúdio de animação** | Electron Studio, em Unity | [ElectronBot Studio](3.Software/studio/), no navegador: o robô em 3D, 18 expressões, movimentos para tocar, criar e gravar, e uma API para outros programas. Roda no seu computador, ou [num servidor](3.Software/studio/README.md#on-a-server) para todos os navegadores da casa |
+| **Testes** | Um teste do visor, feito à mão com o robô | 530 testes em Python, 121 testes de firmware em hardware emulado e 24 testes da biblioteca, rodando num único contêiner Docker que publica um relatório |
 | **Guias** | README em chinês e em inglês | Instalação e calibração no Windows e no Linux, arquitetura, protocolo USB e a situação de cada parte |
 
 > **Esta versão ainda não rodou num robô de verdade.** Tudo o que está na coluna dela foi conferido com testes e emulação. O arquivo `STATUS.md` de cada pasta diz o que ainda depende do hardware.
@@ -99,7 +99,7 @@ python main.py --sim --preview --no-vcam
 | [`3.Software/electronbot-sdk/`](3.Software/electronbot-sdk/) | A biblioteca para PC: C sobre a libusb-1.0, versão para Python, ferramenta de linha de comando e um robô emulado | Compila com Visual Studio, MinGW-w64 e GCC e passa nos testes, no Windows 10 e no Linux |
 | [`3.Software/home-assistant/`](3.Software/home-assistant/) | O robô no Home Assistant, por MQTT: mensagens, expressões, movimentos, juntas e a tela dele | 50 testes, com o Mosquitto; um Home Assistant 2026.4 de verdade |
 | [`3.Software/pc-events/`](3.Software/pc-events/) | Reagir ao computador: música, notificações, reuniões, comandos | 32 testes, com músicas de ritmo conhecido, no Windows 10 e no Linux |
-| [`3.Software/studio/`](3.Software/studio/) | O Studio: o robô em 3D no navegador, as expressões e os movimentos dele, e uma API para outros programas | 120 testes, com o robô emulado, no Windows 10 e no Linux; a página usada no Chrome |
+| [`3.Software/studio/`](3.Software/studio/) | O Studio: o robô em 3D no navegador, as expressões e os movimentos dele, e uma API para outros programas | 127 testes, com o robô emulado, no Windows 10 e no Linux; a página usada no Chrome, também a partir de um servidor |
 | [`3.Software/mimic/`](3.Software/mimic/) | O robô imita você: a sua pose e o seu rosto, a partir de uma câmera | 16 testes, com uma pessoa desenhada de ângulos conhecidos, no Windows 10 e no Linux |
 | [`3.Software/voice-assistant/`](3.Software/voice-assistant/) | Conversar com o robô | 54 testes; comandos de uma voz sintética entendidos 97 vezes em 100, no Windows 10 |
 | [`3.Software/webcam-follow/`](3.Software/webcam-follow/) | A webcam que segue o seu rosto, com um emulador do robô | 114 testes e uma execução completa com o emulador, no Windows 10 e no Linux |
@@ -115,7 +115,7 @@ Tudo o que dá para conferir sem o robô roda em [`6.Tests/ci/`](6.Tests/ci/READ
 | Etapa | O que roda | Último resultado |
 |---|---|---|
 | `sdk` | A biblioteca para PC, compilada para Linux e testada, e depois compilada para Windows x64 | 24 testes passam; 98% das linhas cobertas |
-| `python` | `pytest` em `2.Firmware`, `3.Software`, `4.CAD-Model` e `6.Tests/bring-up` | 519 testes passam e 4 são pulados; 94% das linhas cobertas |
+| `python` | `pytest` em `2.Firmware`, `3.Software`, `4.CAD-Model` e `6.Tests/bring-up` | 526 testes passam e 4 são pulados; 94% das linhas cobertas |
 | `webcam` | O programa da webcam controlando o robô emulado durante uma visita de 14 s | O rosto é achado em todos os 345 quadros em que a pessoa aparece, e nunca quando não há ninguém |
 | `zephyr` | O firmware com visor, servos, sensores, cartão microSD, memória flash e PC emulados (Twister, `native_sim`) | 121 testes passam; 96% das linhas do firmware cobertas |
 | `builds` | O firmware para as placas reais, e o arquivo de atualização da cabeça | Cabeça: 175 KB de flash, mais 27 KB do bootloader; servo: 55 KB |

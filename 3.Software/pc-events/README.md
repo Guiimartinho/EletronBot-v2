@@ -33,6 +33,7 @@ python 3.Software/pc-events/events.py --sources music,presence
 | `--sources` | What to watch, with commas: `presence`, `music`, `notifications`, `clock`, `load`, `battery` |
 | `--calendar FILE` or `URL` | Tell of the meetings in this `.ics` calendar. It can also be in the variable `EB_CALENDAR` |
 | `--away MINUTES` | It sleeps after so long without you (5) |
+| `--studio URL` | A Studio [on another computer](../studio/README.md#on-a-server): the address that its page shows in *Phone* |
 
 What a computer does not have, such as a battery, is left out, and the rest works. On Linux,
 noticing that you left needs GNOME or `xprintidle`, and notifications need `dbus-monitor`.
@@ -45,7 +46,8 @@ python 3.Software/pc-events/run.py -- make -j8
 ```
 
 The command runs as always, and `run.py` ends with its exit code, so it can go in scripts.
-Without the Studio, nothing else happens. Anything else can show a card with the
+Without the Studio, nothing else happens; one on another computer is found by the variable
+`EBSTUDIO_URL`, with the same address as in `--studio`. Anything else can show a card with the
 [Studio's API](../studio/README.md#api):
 
 ```bash
