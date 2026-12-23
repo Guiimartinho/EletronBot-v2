@@ -29,6 +29,8 @@ from .reflexes import HELD, REFLEXES, Reflex, falling
 log = logging.getLogger("ebstudio")
 
 FPS = 30
+RESTING_FPS = 2             # with no real robot, once nobody has used it for
+REST_AFTER = 10.0           # so many seconds
 RETRY = 2.0                 # seconds between tries to reach a robot that went away
 FREE = 1.0                  # so long after somebody moved the joints, they may answer to what it notices
 RECORD_SECONDS = 300.0
@@ -130,6 +132,9 @@ class Engine:
         self.times: deque[float] = deque(maxlen=FPS + 1)
         self.last: float | None = None
         self.on_frame = None                # called on the engine's thread after each tick
+        self.watching = 0                   # how many pages are open
+        self.attended = clock()             # when somebody last used it
+        self.called = threading.Event()
         self.thread: threading.Thread | None = None
         self.stopping = threading.Event()
 
@@ -142,18 +147,36 @@ class Engine:
     def stop(self) -> None:
         """Center the robot, let go of the motors and close it."""
         self.stopping.set()
+        self.called.set()
         if self.thread is not None:
             self.thread.join(timeout=10)
             self.thread = None
 
+    def attend(self) -> None:
+        """Somebody is using it: a page or a program."""
+        self.attended = self.clock()
+        self.called.set()
+
+    def _alone(self) -> bool:
+        """Whether it may rest, as on a server all night: nobody uses it, and nothing is going on.
+        A real robot always gets its thirty frames a second."""
+        return (not self.watching and self.clock() - self.attended > REST_AFTER
+                and (self.link is None or self.link.emulated)
+                and self.playing is None and self.samples is None and self.sending() is None)
+
     def _run(self) -> None:
         due = self.clock()
         while not self.stopping.is_set():
+            self.called.clear()             # before it looks, so that no call is lost
             try:
                 self.tick(self.clock())
             except Exception:               # a bug must not leave the robot unattended
                 log.exception("the engine stumbled")
                 time.sleep(0.2)
+            if self._alone():
+                self.called.wait(1 / RESTING_FPS)
+                due = self.clock()
+                continue
             due = max(due + 1 / FPS, self.clock() - 1 / FPS)
             wait = due - self.clock()
             if wait > 0:

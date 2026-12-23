@@ -392,6 +392,30 @@ def test_on_a_server(tmp_path):
     serve(test, tmp_path, key="s3cret")
 
 
+def test_who_keeps_it_awake(tmp_path):
+    """Pages and programs do. Strangers do not, and neither does the container's health check."""
+    async def test(client, studio):
+        engine = studio.engine
+        engine.attended = 0.0
+        assert (await client.get("/")).status == 200
+        assert (await client.get("/api/state", headers={"Host": "192.0.2.7:8023"})).status == 403
+        assert engine.attended == engine.watching == 0
+        assert (await client.get("/api/state")).status == 200 and engine.attended
+        async with client.ws_connect("/api/ws") as one, client.ws_connect("/api/ws") as two:
+            await until(one, of("state"))
+            await until(two, of("state"))
+            assert engine.watching == 2
+            engine.attended = 0.0
+        for _ in range(100):
+            if not engine.watching:
+                break
+            await asyncio.sleep(0.05)
+        assert not engine.watching and engine.attended              # it rests a while after they leave
+    serve(test, tmp_path)
+    compose = (Path(program.__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
+    assert re.search(r"test: .*'http://127\.0\.0\.1:8023([^']*)'", compose).group(1) == "/"
+
+
 def test_the_door(tmp_path):
     """It opens and closes with real connections, at another of this computer's own addresses."""
     async def run():

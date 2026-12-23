@@ -245,6 +245,8 @@ class Studio:
     async def _guard(self, request: web.Request, handler):
         if not self._allowed(request):
             return _json({"error": "not allowed: it needs the Studio's key"}, 403)
+        if request.path.startswith("/api/"):
+            self.engine.attend()
         try:
             response = await handler(request)
         except web.HTTPException as e:
@@ -412,6 +414,7 @@ class Studio:
         here = _here(request)
         await ws.send_json({"type": "info", **self.info(here)})
         self.clients[ws] = here
+        self.engine.watching = len(self.clients)
         sender = asyncio.ensure_future(self._send_frames(ws, here, request.host))
         try:
             async for message in ws:
@@ -420,6 +423,8 @@ class Studio:
         finally:
             sender.cancel()
             self.clients.pop(ws, None)
+            self.engine.watching = len(self.clients)
+            self.engine.attend()
         return ws
 
     async def _answer(self, ws, text: str, here: bool) -> None:

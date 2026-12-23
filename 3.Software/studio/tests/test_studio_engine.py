@@ -148,6 +148,56 @@ def test_it_goes_home_when_it_stops():
     assert not robot.shown.any()                            # with the display dark
 
 
+def test_it_rests_when_nobody_uses_it(monkeypatch):
+    """As on a server all night. What it must not do is to keep somebody, or something, waiting."""
+    monkeypatch.setattr("ebstudio.engine.REST_AFTER", 0.2)
+    monkeypatch.setattr("ebstudio.engine.RESTING_FPS", 0.02)        # as good as none
+    robot = PythonLink()
+    engine = Engine("loopback", opener=lambda where, library: robot)
+
+    def goes_on():
+        frame, deadline = engine.frame, time.monotonic() + 5
+        while engine.frame < frame + 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return engine.frame >= frame + 4
+
+    def rests():
+        for _ in range(20):
+            frame = engine.frame
+            time.sleep(0.25)
+            if engine.frame == frame:
+                return True
+        return False
+
+    engine.start()
+    try:
+        assert rests()
+        turn = Move.from_dict({"title": "Turn", "loop": True, "keys": [{"t": 0, "joints": {"body": 0}}, {"t": 1, "joints": {"body": 9}}]})
+        for begin, end in ((lambda: setattr(engine, "watching", 1), lambda: setattr(engine, "watching", 0)),
+                           (lambda: engine.play(turn), engine.stop_move),
+                           (lambda: engine.record(True), lambda: engine.record(False)),
+                           (lambda: setattr(robot, "sending", 0.5), lambda: setattr(robot, "sending", None)),
+                           (lambda: setattr(robot, "emulated", False), lambda: setattr(robot, "emulated", True))):
+            begin()
+            engine.attend()
+            time.sleep(0.4)
+            assert goes_on()
+            end()
+            assert rests()
+        engine.connect("usb")
+        engine.opener = lambda where, library: RealRobot()
+        engine.attend()                                             # and it is there at once
+        time.sleep(0.4)
+        assert goes_on() and not engine.state()["robot"]["emulated"]
+        engine.opener = lambda where, library: robot
+        engine.connect("loopback")
+        assert rests()
+    finally:
+        start = time.monotonic()
+        engine.stop()
+    assert time.monotonic() - start < 5 and engine.link is None
+
+
 # ------------------------------------------------------------------- moves
 
 
