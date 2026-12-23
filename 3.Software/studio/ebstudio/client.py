@@ -31,6 +31,7 @@ class Client:
     def __init__(self, url: str = URL, key: str | None = None, timeout: float = 5.0):
         parts = urlsplit(url if "://" in url else f"http://{url}")
         self.host, self.port, self.timeout = parts.hostname or "127.0.0.1", parts.port or 80, timeout
+        self.here = self.host in ("127.0.0.1", "localhost", "::1")      # the Studio is on this computer
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
         self.lock = threading.Lock()
         self.connection: http.client.HTTPConnection | None = None
@@ -91,8 +92,10 @@ class Client:
         return json.loads(self.request("POST", "/api/firmware", data))["version"]
 
     def preview(self, jpeg: bytes) -> None:
-        """Show what a camera sees in a corner of the page, only on the Studio's own computer."""
-        self.request("POST", "/api/preview", jpeg)
+        """Show what a camera sees in a corner of the page. The picture does not leave this
+        computer: a Studio on another one does not get it."""
+        if self.here:
+            self.request("POST", "/api/preview", jpeg)
 
     def wait(self, seconds: float = 10.0) -> bool:
         """Whether the Studio answers within that time."""

@@ -222,6 +222,15 @@ def test_a_camera_picture_goes_only_to_pages_on_this_computer(server, monkeypatc
     assert seen and b"\xff\xd8" not in seen
 
 
+def test_a_camera_picture_does_not_leave_this_computer(monkeypatch):
+    """Not even when the Studio is on another one."""
+    asked = []
+    monkeypatch.setattr(client.Client, "request", lambda self, *a: asked.append(self.host))
+    for url in ("http://192.0.2.7:8023", "server:8023", "http://127.0.0.1:8023", client.URL, "localhost:8023"):
+        client.Client(url, key="k").preview(b"\xff\xd8 me")
+    assert asked == ["127.0.0.1", "127.0.0.1", "localhost"]
+
+
 def test_the_page_starts_and_stops_them(server, tmp_path, monkeypatch):
     url, studio, *_ = server
     c = client.Client(url)
