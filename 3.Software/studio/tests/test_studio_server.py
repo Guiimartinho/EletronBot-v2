@@ -63,6 +63,17 @@ async def until(ws, wanted, seconds=8):
     return await asyncio.wait_for(look(), seconds)
 
 
+async def soon(wanted, seconds=8):
+    """Whether wanted() becomes true. The engine does what it was asked in its next frames, which
+    on a busy computer take their time."""
+    end = time.monotonic() + seconds
+    while not wanted():
+        if time.monotonic() > end:
+            return False
+        await asyncio.sleep(0.02)
+    return True
+
+
 def of(kind):
     return lambda m: isinstance(m, dict) and m["type"] == kind
 
@@ -128,7 +139,7 @@ def test_commands_over_http(tmp_path):
                            ("speak", {"level": 0.4}), ("card", {"text": "14:30", "icon": "clock", "seconds": 0.1})):
             r = await client.post(f"/api/{path}", json=body)
             assert (r.status, await r.json()) == (200, {"ok": True, "result": None}), path
-        await asyncio.sleep(0.8)
+        assert await soon(lambda: studio.engine.state()["joints"]["body"] == 25)
         state = await (await client.get("/api/state")).json()
         assert state["joints"]["body"] == 25 and state["expression"] == "happy" and state["color"] == "#00ff00"
         assert (await client.post("/api/center")).status == 200
@@ -148,7 +159,7 @@ def test_reacting_is_a_choice_that_is_kept(tmp_path):
     async def test(client, studio):
         assert (await (await client.get("/api/state")).json())["reacts"]
         assert (await client.post("/api/notice", json={"event": "wave"})).status == 200
-        await asyncio.sleep(0.4)
+        assert await soon(lambda: studio.engine.state()["face"] == "happy")
         state = await (await client.get("/api/state")).json()
         assert state["senses"]["event"] == "wave" and state["senses"]["count"] == 1 and state["face"] == "happy"
         for body in ({}, {"on": "yes"}):
@@ -210,8 +221,7 @@ def test_moves_and_pictures(tmp_path):
         out = io.BytesIO()
         Image.new("RGB", (64, 64), (0, 0, 250)).save(out, "WEBP", lossless=True)
         assert (await client.post("/api/picture?seconds=5", data=out.getvalue())).status == 200
-        await asyncio.sleep(0.2)
-        assert studio.engine.state()["picture"] and (studio.engine.display()[1] == (0, 0, 250)).all()
+        assert await soon(lambda: (studio.engine.display()[1] == (0, 0, 250)).all()) and studio.engine.state()["picture"]
         await client.post("/api/clear")
         await asyncio.sleep(0.1)
         assert not studio.engine.state()["picture"]
@@ -232,7 +242,7 @@ def test_clips(tmp_path):
         async def names():
             return [clip["name"] for clip in (await there())["clips"]]
 
-        await asyncio.sleep(0.1)
+        assert await soon(lambda: studio.engine.link)
         empty = await there()
         assert empty["clips"] == [] and empty["note"] == "" and empty["card"]["free"] == empty["card"]["size"]
         async with client.ws_connect("/api/ws") as ws:
@@ -240,9 +250,9 @@ def test_clips(tmp_path):
             r = await client.post("/api/clips?event=wave&title=party.gif", data=saved((250, 0, 0)))
             assert await r.json() == {"name": "wave.ebc"}
             await until(ws, of("clips"))                                # every page hears of it
-            assert studio.engine.state()["picture"] and (studio.engine.display()[1][..., 0] > 240).all()
+            assert await soon(lambda: (studio.engine.display()[1][..., 0] > 240).all()) and studio.engine.state()["picture"]
             await client.post("/api/face", json={"expression": "happy"})
-            await asyncio.sleep(0.1)
+            assert await soon(lambda: studio.engine.state()["face"] == "happy")
             r = await client.post("/api/clips?title=Feliz")             # what the display shows
             assert await r.json() == {"name": "Feliz.ebc"} and not studio.engine.state()["picture"]
             await client.post("/api/picture", data=saved((0, 250, 0)))
@@ -270,7 +280,7 @@ def test_clips(tmp_path):
 def test_a_clip_on_its_way(tmp_path, monkeypatch):
     """How much of it has gone, for all to see; and the next one waits for its turn."""
     async def test(client, studio):
-        await asyncio.sleep(0.1)
+        assert await soon(lambda: studio.engine.link)
         robot, going, order = studio.engine.link, threading.Event(), []
 
         def send(name, data):
@@ -305,15 +315,14 @@ def test_the_websocket(tmp_path):
             await ws.send_json({"do": "record", "on": True, "id": 1})
             assert await until(ws, of("done")) == {"type": "done", "id": 1, "result": None}
             await ws.send_json({"do": "center"})
-            await asyncio.sleep(0.6)
+            await until(ws, lambda m: of("state")(m) and m["joints"]["body"] == 0)
             await ws.send_json({"do": "record", "on": False, "title": "Back", "id": 2})
             done = await until(ws, of("done"))
             assert done["id"] == 2 and done["result"]["name"] == "back" and len(done["result"]["keys"]) >= 2
             for text, words in (('{"do": "fly"}', "no command"), ("[]", "a JSON object"), ("{", "Expecting")):
                 await ws.send_str(text)
                 assert words in (await until(ws, of("done")))["error"]
-        await asyncio.sleep(0.1)
-        assert not studio.clients
+        assert await soon(lambda: not studio.clients)
     serve(test, tmp_path)
 
 
@@ -406,11 +415,7 @@ def test_who_keeps_it_awake(tmp_path):
             await until(two, of("state"))
             assert engine.watching == 2
             engine.attended = 0.0
-        for _ in range(100):
-            if not engine.watching:
-                break
-            await asyncio.sleep(0.05)
-        assert not engine.watching and engine.attended              # it rests a while after they leave
+        assert await soon(lambda: not engine.watching and engine.attended)     # it rests a while after they leave
     serve(test, tmp_path)
     compose = (Path(program.__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
     assert re.search(r"test: .*'http://127\.0\.0\.1:8023([^']*)'", compose).group(1) == "/"
