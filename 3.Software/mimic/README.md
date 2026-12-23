@@ -29,10 +29,10 @@ python 3.Software/mimic/mimic.py --camera 0        # or demo, or a video file
 | `--copy` | Your right arm moves the robot's right arm. By default it is a mirror: it moves the arm on that side |
 | `--no-face` | Leaves the robot's expression alone |
 | `--fps N` | At most N pictures a second (20) |
-| `--studio URL`, `--key KEY` | A Studio on another computer |
+| `--studio URL` | A Studio [on another computer](../studio/README.md#on-a-server): the address that its page shows in *Phone* |
 
 **The camera's pictures stay on your computer.** They are not saved, and the Studio shows the
-preview only to pages open on the same computer.
+preview only to pages open on the same computer. One on another computer gets the robot's pose, and no preview.
 
 ## How it works
 

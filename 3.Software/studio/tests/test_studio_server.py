@@ -2,9 +2,14 @@
 import asyncio
 import io
 import json
+import os
 import re
+import shutil
 import socket
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
 import aiohttp
@@ -18,6 +23,7 @@ from ebstudio import __main__ as program
 from ebstudio import door as doors
 from ebstudio import server
 from ebstudio.apps import APPS, Apps
+from ebstudio.client import Client
 from ebstudio.door import Door
 from ebstudio.engine import Engine
 from ebstudio.faces import LOOKS
@@ -55,6 +61,17 @@ async def until(ws, wanted, seconds=8):
             if wanted(data):
                 return data
     return await asyncio.wait_for(look(), seconds)
+
+
+async def soon(wanted, seconds=8):
+    """Whether wanted() becomes true. The engine does what it was asked in its next frames, which
+    on a busy computer take their time."""
+    end = time.monotonic() + seconds
+    while not wanted():
+        if time.monotonic() > end:
+            return False
+        await asyncio.sleep(0.02)
+    return True
 
 
 def of(kind):
@@ -122,7 +139,7 @@ def test_commands_over_http(tmp_path):
                            ("speak", {"level": 0.4}), ("card", {"text": "14:30", "icon": "clock", "seconds": 0.1})):
             r = await client.post(f"/api/{path}", json=body)
             assert (r.status, await r.json()) == (200, {"ok": True, "result": None}), path
-        await asyncio.sleep(0.8)
+        assert await soon(lambda: studio.engine.state()["joints"]["body"] == 25)
         state = await (await client.get("/api/state")).json()
         assert state["joints"]["body"] == 25 and state["expression"] == "happy" and state["color"] == "#00ff00"
         assert (await client.post("/api/center")).status == 200
@@ -142,7 +159,7 @@ def test_reacting_is_a_choice_that_is_kept(tmp_path):
     async def test(client, studio):
         assert (await (await client.get("/api/state")).json())["reacts"]
         assert (await client.post("/api/notice", json={"event": "wave"})).status == 200
-        await asyncio.sleep(0.4)
+        assert await soon(lambda: studio.engine.state()["face"] == "happy")
         state = await (await client.get("/api/state")).json()
         assert state["senses"]["event"] == "wave" and state["senses"]["count"] == 1 and state["face"] == "happy"
         for body in ({}, {"on": "yes"}):
@@ -204,8 +221,7 @@ def test_moves_and_pictures(tmp_path):
         out = io.BytesIO()
         Image.new("RGB", (64, 64), (0, 0, 250)).save(out, "WEBP", lossless=True)
         assert (await client.post("/api/picture?seconds=5", data=out.getvalue())).status == 200
-        await asyncio.sleep(0.2)
-        assert studio.engine.state()["picture"] and (studio.engine.display()[1] == (0, 0, 250)).all()
+        assert await soon(lambda: (studio.engine.display()[1] == (0, 0, 250)).all()) and studio.engine.state()["picture"]
         await client.post("/api/clear")
         await asyncio.sleep(0.1)
         assert not studio.engine.state()["picture"]
@@ -226,7 +242,7 @@ def test_clips(tmp_path):
         async def names():
             return [clip["name"] for clip in (await there())["clips"]]
 
-        await asyncio.sleep(0.1)
+        assert await soon(lambda: studio.engine.link)
         empty = await there()
         assert empty["clips"] == [] and empty["note"] == "" and empty["card"]["free"] == empty["card"]["size"]
         async with client.ws_connect("/api/ws") as ws:
@@ -234,9 +250,9 @@ def test_clips(tmp_path):
             r = await client.post("/api/clips?event=wave&title=party.gif", data=saved((250, 0, 0)))
             assert await r.json() == {"name": "wave.ebc"}
             await until(ws, of("clips"))                                # every page hears of it
-            assert studio.engine.state()["picture"] and (studio.engine.display()[1][..., 0] > 240).all()
+            assert await soon(lambda: (studio.engine.display()[1][..., 0] > 240).all()) and studio.engine.state()["picture"]
             await client.post("/api/face", json={"expression": "happy"})
-            await asyncio.sleep(0.1)
+            assert await soon(lambda: studio.engine.state()["face"] == "happy")
             r = await client.post("/api/clips?title=Feliz")             # what the display shows
             assert await r.json() == {"name": "Feliz.ebc"} and not studio.engine.state()["picture"]
             await client.post("/api/picture", data=saved((0, 250, 0)))
@@ -264,7 +280,7 @@ def test_clips(tmp_path):
 def test_a_clip_on_its_way(tmp_path, monkeypatch):
     """How much of it has gone, for all to see; and the next one waits for its turn."""
     async def test(client, studio):
-        await asyncio.sleep(0.1)
+        assert await soon(lambda: studio.engine.link)
         robot, going, order = studio.engine.link, threading.Event(), []
 
         def send(name, data):
@@ -299,15 +315,14 @@ def test_the_websocket(tmp_path):
             await ws.send_json({"do": "record", "on": True, "id": 1})
             assert await until(ws, of("done")) == {"type": "done", "id": 1, "result": None}
             await ws.send_json({"do": "center"})
-            await asyncio.sleep(0.6)
+            await until(ws, lambda m: of("state")(m) and m["joints"]["body"] == 0)
             await ws.send_json({"do": "record", "on": False, "title": "Back", "id": 2})
             done = await until(ws, of("done"))
             assert done["id"] == 2 and done["result"]["name"] == "back" and len(done["result"]["keys"]) >= 2
             for text, words in (('{"do": "fly"}', "no command"), ("[]", "a JSON object"), ("{", "Expecting")):
                 await ws.send_str(text)
                 assert words in (await until(ws, of("done")))["error"]
-        await asyncio.sleep(0.1)
-        assert not studio.clients
+        assert await soon(lambda: not studio.clients)
     serve(test, tmp_path)
 
 
@@ -363,6 +378,47 @@ def test_another_device_needs_the_key(tmp_path):
         studio.door.url = ""                                            # closed
         assert (await client.get("/api/state", headers=with_key)).status == 403
     serve(test, tmp_path, key="s3cret")
+
+
+def test_on_a_server(tmp_path):
+    """Open from the start, with nobody at the computer: each page shows the next device the way
+    that it came by itself. It opens no other doors."""
+    pytest.importorskip("segno")
+
+    async def test(client, studio):
+        studio.door.always = True
+        for host in ("192.0.2.7:8023", "robot.home:8023"):
+            guest = {"Host": host, "Authorization": "Bearer s3cret"}
+            state = await (await client.get("/api/state", headers=guest)).json()
+            assert not state["here"] and state["door"] == f"http://{host}/?key=s3cret" and state["apps"] == {}
+            async with client.ws_connect("/api/ws", headers=guest) as ws:
+                assert (await until(ws, of("state")))["door"] == state["door"]
+            r = await client.get("/api/door.svg", headers=guest)
+            assert r.status == 200 and await r.read() == Door.svg(state["door"])
+            r = await client.post("/api/door", headers=guest, json={"on": False})
+            assert r.status == 400 and studio.door.url
+        assert (await client.get("/api/door.svg", headers={"Host": "192.0.2.7:8023"})).status == 403
+    serve(test, tmp_path, key="s3cret")
+
+
+def test_who_keeps_it_awake(tmp_path):
+    """Pages and programs do. Strangers do not, and neither does the container's health check."""
+    async def test(client, studio):
+        engine = studio.engine
+        engine.attended = 0.0
+        assert (await client.get("/")).status == 200
+        assert (await client.get("/api/state", headers={"Host": "192.0.2.7:8023"})).status == 403
+        assert engine.attended == engine.watching == 0
+        assert (await client.get("/api/state")).status == 200 and engine.attended
+        async with client.ws_connect("/api/ws") as one, client.ws_connect("/api/ws") as two:
+            await until(one, of("state"))
+            await until(two, of("state"))
+            assert engine.watching == 2
+            engine.attended = 0.0
+        assert await soon(lambda: not engine.watching and engine.attended)     # it rests a while after they leave
+    serve(test, tmp_path)
+    compose = (Path(program.__file__).resolve().parents[1] / "compose.yaml").read_text(encoding="utf-8")
+    assert re.search(r"test: .*'http://127\.0\.0\.1:8023([^']*)'", compose).group(1) == "/"
 
 
 def test_the_door(tmp_path):
@@ -432,8 +488,8 @@ def test_the_code_says_the_address():
     cv2 = pytest.importorskip("cv2")
     segno = pytest.importorskip("segno")
     door = Door(8023)
-    door.url = f"http://192.168.0.123:8023/?key={door.key}"
-    svg = door.svg().decode()
+    door.url = door.at("192.168.0.123:8023")
+    svg = door.svg(door.url).decode()
     # The path of the drawing, back to an image: each line of it is a run of dark modules.
     size = int(re.search(r'viewBox="0 0 (\d+) ', svg).group(1))
     image, x, y = np.full((size, size), 255, np.uint8), 0.0, 0.0
@@ -450,14 +506,18 @@ def test_the_code_says_the_address():
     assert (image[2:-2, 2:-2] == np.where(np.array([list(row) for row in segno.make(door.url, error="m").matrix]), 0, 255)).all()
     text, *_ = cv2.QRCodeDetector().detectAndDecode(cv2.resize(image, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST))
     assert text == door.url
+    assert Door(8023, "a key & more").at("server:80") == "http://server:80/?key=a%20key%20%26%20more"
 
 
 # ----------------------------------------------------------------- program
 
 
-def test_the_options(capsys):
+def test_the_options(capsys, monkeypatch):
     args = program.parse([])
-    assert (args.robot, args.port, args.lan, args.key, args.no_browser) == (None, 8023, False, None, False)
+    assert (args.robot, args.port, args.lan, args.key, args.address, args.no_browser) == (None, 8023, False, None, "", False)
+    monkeypatch.setenv("EBSTUDIO_KEY", "k3y")
+    monkeypatch.setenv("EBSTUDIO_ADDRESS", "server:80")
+    assert (program.parse([]).key, program.parse([]).address) == ("k3y", "server:80")
     assert program.parse(["--lan", "--key", "x", "--robot", "usb:1001:8023"]).key == "x"
     with pytest.raises(SystemExit):
         program.parse(["--robot", "moon"])
@@ -477,13 +537,15 @@ def test_the_next_free_port():
         second.close()
 
 
-@pytest.mark.parametrize("lan", [False, True])
-def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("lan, address", [(False, ""), (True, ""), (True, "server:9000")])
+def test_from_start_to_end(lan, address, tmp_path, capsys, monkeypatch):
     opened = []
     monkeypatch.setattr(program.webbrowser, "open", opened.append)
-    args = program.parse(["--robot", "loopback", "--moves", str(tmp_path), *(["--lan", "--key", "k3y"] if lan else [])])
+    args = program.parse(["--robot", "loopback", "--moves", str(tmp_path), "--address", address,
+                          *(["--lan", "--key", "k3y"] if lan else [])])
     args.port = 0
-    monkeypatch.setattr(doors.Door.__init__, "__defaults__", (None, lambda: "127.0.0.2"))
+    # Its default address: never the real one, which would open this computer to the network.
+    monkeypatch.setattr(doors.Door.__init__, "__defaults__", (None, lambda: "127.0.0.2", "", False))
 
     async def use(url, studio):
         async with aiohttp.ClientSession() as http:
@@ -493,17 +555,56 @@ def test_from_start_to_end(lan, tmp_path, capsys, monkeypatch):
                 if state["robot"]["connected"]:
                     break
                 await asyncio.sleep(0.05)
-            assert state["robot"]["emulated"]
+            assert state["robot"]["emulated"] and studio.door.always == lan
             async with http.get(url) as r:
                 assert "ElectronBot Studio" in await r.text()
+            if lan:                                                     # there, wherever the others find it
+                assert reachable("127.0.0.2", studio.door.site._sock.getsockname()[1])
 
     asyncio.run(asyncio.wait_for(program.serve(args, use), 30))
     printed = capsys.readouterr().out
     assert opened and opened[0] in printed
-    assert ("http://127.0.0.2:" in printed and "?key=k3y" in printed) == lan
+    assert (f"http://{address or '127.0.0.2:'}" in printed and "/?key=k3y" in printed) == lan
     host, port = re.search(r"http://([\d.]+):(\d+)/", printed).groups()
     with socket.socket() as s:                                          # it let the port go
         assert s.connect_ex((host, int(port))) != 0
+
+
+def test_the_container_has_all_that_it_needs(tmp_path):
+    """The Studio starts, and makes a clip, with nothing but the files that its Dockerfile puts in the container."""
+    software = Path(program.__file__).resolve().parents[2]
+    recipe = (software / "studio/Dockerfile").read_text(encoding="utf-8")
+    for source, target in re.findall(r"^COPY (?!--from)(\S+) /(app/\S*)$", recipe, re.MULTILINE):
+        if (software / source).is_dir():
+            shutil.copytree(software / source, tmp_path / target, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            (tmp_path / target).mkdir(parents=True, exist_ok=True)
+            shutil.copy(software / source, tmp_path / target)
+    _, *command = json.loads(re.search(r"^CMD (.+)$", recipe, re.MULTILINE).group(1))
+    assert command[command.index("--moves") + 1] == "/moves" and "--lan" in command
+    command = [str(tmp_path / "moves") if a == "/moves" else a for a in command if a != "--lan"]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "ELECTRONBOT_SDK")}
+    with subprocess.Popen([sys.executable, *command, "--robot", "loopback", "--port", "8060"], cwd=tmp_path / "app/studio",
+                          env={**env, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as p:
+        try:
+            first = p.stdout.readline()
+            studio = Client(re.search(r"http://\S+", first).group(), timeout=30)
+            assert studio.wait() and b"ElectronBot Studio" in studio.request("GET", "/")
+            picture = io.BytesIO()
+            Image.new("RGB", (240, 240), (255, 0, 0)).save(picture, "PNG")
+            assert until_true(lambda: studio.state()["robot"]["connected"])
+            assert studio.keep(picture.getvalue(), title="red") in [c["name"] for c in studio.clips()["clips"]]
+        finally:
+            p.terminate()
+
+
+def until_true(wanted, seconds=8.0):
+    end = time.monotonic() + seconds
+    while not wanted():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def test_the_launcher_is_the_program():

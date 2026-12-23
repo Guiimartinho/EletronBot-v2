@@ -63,8 +63,9 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--calendar", default=os.environ.get("EB_CALENDAR"), metavar="FILE|URL",
                         help="tell of the meetings in this .ics calendar (or in the variable EB_CALENDAR)")
     parser.add_argument("--language", choices=("pt", "en"), default="pt")
-    parser.add_argument("--studio", default=URL, metavar="URL", help=f"the Studio's address ({URL})")
-    parser.add_argument("--key", default=None, help="the Studio's key, if it is on another computer")
+    parser.add_argument("--studio", default=None, metavar="URL",
+                        help=f"the Studio's address (EBSTUDIO_URL, or else {URL}); as its page shows it, if it is on another computer")
+    parser.add_argument("--key", default=None, help="the key of a Studio on another computer, if it is not in its address")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)     # started by the Studio
     args = parser.parse_args(argv)
     args.sources = [s for s in args.sources.split(",") if s]
@@ -78,8 +79,7 @@ def main(argv=None) -> int:
     args = parse(argv)
     ended = leash() if args.child else threading.Event()
     studio = Client(args.studio, args.key)
-    if not studio.wait(5):
-        print(f"no Studio at {args.studio}: start it first (python 3.Software/studio/studio.py)")
+    if not studio.ready():
         return 2
     watched = make(args.sources, args)
     if not watched:

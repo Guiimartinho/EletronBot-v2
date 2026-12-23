@@ -143,14 +143,21 @@ class Studio:
         chosen = {k: v for k, v in a.items() if k not in ("name", "on")}
         self.apps.switch(_text(a, "name"), bool(a.get("on")), chosen)
 
-    def state(self, here: bool) -> dict:
+    def state(self, here: bool, host: str = "") -> dict:
         """The robot's state and, for this computer only, what goes on around it. `clip`: how
         much of one has gone to the robot's card, while one is on its way. `update`: the same of
-        a new firmware, and its version."""
+        a new firmware, and its version. `host`: the name by which it was asked for."""
         going, sent = self.going, self.engine.sending() or 0.0
         return {**self.engine.state(), "clip": sent if going == "clip" else None,
                 "update": {"version": self.engine.updating, "sent": sent} if going == "firmware" else None,
-                "here": here, "apps": self.apps.state() if here else {}, "door": self.door.url if here else ""}
+                "here": here, "apps": self.apps.state() if here else {}, "door": self._way_in(here, host)}
+
+    def _way_in(self, here: bool, host: str) -> str:
+        """The address, with its key, that lets one more device in; "" when the page has none to
+        show. A device that is in knows it: it gets back the one that it came by."""
+        if here or not self.door.url:
+            return self.door.url
+        return self.door.at(host) if self.door.always else ""
 
     def _find(self, name: str) -> Move:
         try:
@@ -238,6 +245,8 @@ class Studio:
     async def _guard(self, request: web.Request, handler):
         if not self._allowed(request):
             return _json({"error": "not allowed: it needs the Studio's key"}, 403)
+        if request.path.startswith("/api/"):
+            self.engine.attend()
         try:
             response = await handler(request)
         except web.HTTPException as e:
@@ -263,7 +272,7 @@ class Studio:
         return _json(self.info(_here(request)))
 
     async def _state(self, request) -> web.Response:
-        return _json(self.state(_here(request)))
+        return _json(self.state(_here(request), request.host))
 
     async def _post(self, request) -> web.Response:
         result = await self.command(request.match_info["command"], await _body(request), _here(request))
@@ -301,9 +310,10 @@ class Studio:
         return web.Response(body=png, content_type="image/png")
 
     async def _door_svg(self, request) -> web.Response:
-        if not _here(request) or not self.door.url:
+        url = self._way_in(_here(request), request.host)
+        if not url:
             raise web.HTTPNotFound(text="the door is closed")
-        return web.Response(body=self.door.svg(), content_type="image/svg+xml")
+        return web.Response(body=self.door.svg(url), content_type="image/svg+xml")
 
     async def _moves(self, request) -> web.Response:
         return _json(self.moves())
@@ -404,7 +414,8 @@ class Studio:
         here = _here(request)
         await ws.send_json({"type": "info", **self.info(here)})
         self.clients[ws] = here
-        sender = asyncio.ensure_future(self._send_frames(ws, here))
+        self.engine.watching = len(self.clients)
+        sender = asyncio.ensure_future(self._send_frames(ws, here, request.host))
         try:
             async for message in ws:
                 if message.type is WSMsgType.TEXT:
@@ -412,6 +423,8 @@ class Studio:
         finally:
             sender.cancel()
             self.clients.pop(ws, None)
+            self.engine.watching = len(self.clients)
+            self.engine.attend()
         return ws
 
     async def _answer(self, ws, text: str, here: bool) -> None:
@@ -427,7 +440,7 @@ class Studio:
         if reply.get("id") is not None or "error" in reply:
             await ws.send_json(reply)
 
-    async def _send_frames(self, ws, here: bool) -> None:
+    async def _send_frames(self, ws, here: bool, host: str) -> None:
         """The newest frame each time. One that reads slowly misses some, and delays nobody.
         A camera's picture stays on this computer (`here`)."""
         shown, moves, kept, preview = b"", self.moves_changed, self.clips_changed, self.preview[0]
@@ -435,7 +448,7 @@ class Studio:
             while not ws.closed:
                 async with self.fresh:
                     await self.fresh.wait()
-                await ws.send_json({"type": "state", **self.state(here)})
+                await ws.send_json({"type": "state", **self.state(here, host)})
                 png = self._png()
                 if png != shown:
                     shown = png

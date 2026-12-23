@@ -634,16 +634,20 @@ function showState() {
     $('link').className = `chip ${robot.connected ? 'on' : 'bad'}`;
     $('link-text').textContent = label;
   }
-  if (changed('here', state.here)) $('door').hidden = !state.here;        // another device does not let others in
-  if (changed('door', state.door)) showDoor();
+  if (changed('here', state.here)) $('apps-away').hidden = state.here;
+  if (changed('door', `${state.here}|${state.door}`)) showDoor();
   if ($('link-menu').matches(':popover-open')) {
     const about = [robot.firmware && t('firmware', { version: robot.firmware }), robot.detail, t('fps', { n: state.fps })];
     $('link-detail').textContent = robot.connected ? about.filter(Boolean).join(', ') : robot.error;
   }
 }
 
+/** The door to the network. Only the Studio's own computer opens it and closes it; on a server
+ *  it is always open, and every page shows the code for the next device. */
 function showDoor() {
-  const { door } = state;
+  const { door, here } = state;
+  $('door').hidden = !here && !door;
+  $('door-switch').hidden = !here;
   $('door-on').checked = Boolean(door);
   $('door').classList.toggle('on', Boolean(door));
   $('door-help').hidden = Boolean(door);
@@ -651,6 +655,7 @@ function showDoor() {
   if (!door) return;
   $('door-code').src = `/api/door.svg?${Date.now()}`;
   $('door-url').textContent = door;
+  $('door-lock').textContent = here ? t('door_lock') : t('door_key');
 }
 
 /** Build what depends on the language and on the robot's joints, faces and moves. */
