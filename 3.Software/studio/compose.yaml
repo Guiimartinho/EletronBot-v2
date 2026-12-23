@@ -1,0 +1,40 @@
+# ElectronBot Studio on a computer that is always on, such as a server at home: its page
+# opens in any browser of the network.
+#
+#   echo "EBSTUDIO_KEY=a-key-of-yours" > .env
+#   docker compose up -d --build
+#   then, in a browser:  http://SERVER:8023/?key=a-key-of-yours
+#
+# README.md, "On a server", says more. All that it creates is named electronbot-studio.
+name: electronbot-studio
+
+services:
+  studio:
+    image: electronbot-studio:1
+    build:
+      context: ..
+      dockerfile: studio/Dockerfile
+    container_name: electronbot-studio
+    environment:
+      EBSTUDIO_KEY: ${EBSTUDIO_KEY:?write EBSTUDIO_KEY=a-key-of-yours in the file .env}
+      EBSTUDIO_ADDRESS: SERVER:${EBSTUDIO_PORT:-8023}   # as its log says it
+    ports:
+      - "${EBSTUDIO_PORT:-8023}:8023"
+    volumes:
+      - moves:/moves            # the moves that you save
+    # With a robot on this computer's USB, and the udev rule of electronbot-sdk/udev:
+    #   - /dev/bus/usb:/dev/bus/usb
+    # device_cgroup_rules: ["c 189:* rmw"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8023/', timeout=4)"]
+      interval: 1m
+      timeout: 10s
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  moves:
+    name: electronbot-studio-moves

@@ -9,16 +9,20 @@
 
 The commands are those of the API (../README.md). It keeps one connection, so it can send
 the joints thirty times a second; several threads may share it.
+
+For a Studio on another computer, give Client() the address that its page shows in *Phone*,
+or put it in the variable EBSTUDIO_URL: then every program here finds it.
 """
 
 from __future__ import annotations
 
 import http.client
 import json
+import os
 import sys
 import threading
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 URL = "http://127.0.0.1:8023"
 
@@ -28,9 +32,15 @@ class StudioError(RuntimeError):
 
 
 class Client:
-    def __init__(self, url: str = URL, key: str | None = None, timeout: float = 5.0):
+    """The Studio at `url` or, without it, at EBSTUDIO_URL or on this computer. Its key may be in
+    the address, as `?key=`."""
+
+    def __init__(self, url: str | None = None, key: str | None = None, timeout: float = 5.0):
+        url = url or os.environ.get("EBSTUDIO_URL") or URL
         parts = urlsplit(url if "://" in url else f"http://{url}")
+        key = key or parse_qs(parts.query).get("key", [""])[0]
         self.host, self.port, self.timeout = parts.hostname or "127.0.0.1", parts.port or 80, timeout
+        self.here = self.host in ("127.0.0.1", "localhost", "::1")      # the Studio is on this computer
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
         self.lock = threading.Lock()
         self.connection: http.client.HTTPConnection | None = None
@@ -91,8 +101,10 @@ class Client:
         return json.loads(self.request("POST", "/api/firmware", data))["version"]
 
     def preview(self, jpeg: bytes) -> None:
-        """Show what a camera sees in a corner of the page, only on the Studio's own computer."""
-        self.request("POST", "/api/preview", jpeg)
+        """Show what a camera sees in a corner of the page. The picture does not leave this
+        computer: a Studio on another one does not get it."""
+        if self.here:
+            self.request("POST", "/api/preview", jpeg)
 
     def wait(self, seconds: float = 10.0) -> bool:
         """Whether the Studio answers within that time."""
@@ -105,6 +117,17 @@ class Client:
                 if time.monotonic() >= until:
                     return False
                 time.sleep(0.2)
+
+    def ready(self, seconds: float = 5.0) -> bool:
+        """For a program that starts: whether the Studio is there for it. If not, it prints why."""
+        where = f"http://{self.host}:{self.port}"
+        try:
+            if self.wait(seconds):
+                return True
+            print(f"no Studio at {where}: start it first (python 3.Software/studio/studio.py)")
+        except StudioError as e:
+            print(f"the Studio at {where}: {e} (--key)")
+        return False
 
     def close(self) -> None:
         with self.lock:

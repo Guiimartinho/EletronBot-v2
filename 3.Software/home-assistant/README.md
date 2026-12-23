@@ -29,6 +29,7 @@ python 3.Software/home-assistant/home.py --broker 192.168.0.10 --user robot
 | `--language en` or `pt` | Of the names in Home Assistant. The page uses its own language |
 | `--topic NAME` | What its messages begin with (`electronbot`). A second robot needs another |
 | `--forget` | Takes the robot out of Home Assistant |
+| `--studio URL` | A Studio [on another computer](../studio/README.md#on-a-server): the address that its page shows in *Phone* |
 
 ## What there is
 

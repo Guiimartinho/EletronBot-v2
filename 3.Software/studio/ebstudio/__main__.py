@@ -32,6 +32,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--lan", action="store_true",
                         help="let other devices on the network in from the start, with the key it prints (the page can, too)")
     parser.add_argument("--key", default=os.environ.get("EBSTUDIO_KEY"), help="the key for other devices: this one, not a new one")
+    parser.add_argument("--address", default=os.environ.get("EBSTUDIO_ADDRESS", ""), metavar="HOST:PORT",
+                        help="where other devices find it, if not at this computer's own address (in a container)")
     parser.add_argument("--moves", type=Path, default=OWN, metavar="FOLDER", help="where your moves are saved, and what you write for the modes")
     parser.add_argument("--sdk", default=None, metavar="PATH", help="the host SDK's library, or its folder")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
@@ -57,7 +59,7 @@ async def serve(args: argparse.Namespace, ready=None) -> None:
     except OSError as e:
         raise SystemExit(f"{e}: choose another with --port") from None
     port = sock.getsockname()[1]
-    door = Door(port, args.key)
+    door = Door(port, args.key, outside=args.address, always=args.lan)
     studio = Studio(engine, Library(args.moves), door, Apps(settings=args.moves / "modes.conf"))
     door.runner = runner = web.AppRunner(studio.app(), access_log=None)
     await runner.setup()

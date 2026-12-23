@@ -48,5 +48,6 @@ Thumbs.db
 # KiCad boards exported in 3D (1.Hardware/kicad/tools/export_3d.py)
 /1.Hardware/kicad/3d/
 
-# Moves saved in the Studio
+# Moves saved in the Studio, and the key of one on a server
 /3.Software/studio/my-moves/
+/3.Software/studio/.env

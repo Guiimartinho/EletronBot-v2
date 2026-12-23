@@ -2,6 +2,7 @@
 
 It is closed until somebody at the computer opens it. Then the Studio also answers at the
 computer's address on the network, to whoever brings the key: the page shows it as a QR code.
+On a server nobody is at the computer: it is open from the start, and every page shows the code.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import io
 import secrets
 import socket
+from urllib.parse import quote
 
 from aiohttp import web
 
@@ -43,8 +45,11 @@ def listen(host: str, port: int, tries: int = 10) -> socket.socket:
 
 
 class Door:
-    def __init__(self, port: int, key: str | None = None, address=lan_address):
-        self.port, self.address = port, address
+    """`outside`: HOST:PORT, where the others find it if that is not this computer's address and
+    port (in a container). `always`: it is open from the start."""
+
+    def __init__(self, port: int, key: str | None = None, address=lan_address, outside: str = "", always: bool = False):
+        self.port, self.address, self.outside, self.always = port, address, outside, always
         self.key = key or secrets.token_urlsafe(9)
         self.runner: web.AppRunner | None = None        # set when the server runs
         self.site: web.SockSite | None = None
@@ -62,7 +67,10 @@ class Door:
             raise ValueError(str(e)) from None
         self.site = web.SockSite(self.runner, sock)
         await self.site.start()
-        self.url = f"http://{host}:{sock.getsockname()[1]}/?key={self.key}"
+        self.url = self.at(self.outside or f"{host}:{sock.getsockname()[1]}")
+
+    def at(self, where: str) -> str:
+        return f"http://{where}/?key={quote(self.key, safe='')}"
 
     async def close(self) -> None:
         """Close it; the key does not open it again."""
@@ -71,9 +79,10 @@ class Door:
             await site.stop()
             self.key = secrets.token_urlsafe(9)
 
-    def svg(self) -> bytes:
+    @staticmethod
+    def svg(url: str) -> bytes:
         """The address as a QR code."""
         import segno
         out = io.BytesIO()
-        segno.make(self.url, error="m").save(out, kind="svg", border=2, xmldecl=False, svgns=True, dark="#000", light="#fff", omitsize=True)
+        segno.make(url, error="m").save(out, kind="svg", border=2, xmldecl=False, svgns=True, dark="#000", light="#fff", omitsize=True)
         return out.getvalue()

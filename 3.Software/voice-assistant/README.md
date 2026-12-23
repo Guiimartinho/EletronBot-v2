@@ -34,6 +34,7 @@ For 9 seconds after an answer it needs no name. In Portuguese, **"robô"**: *"Ro
 | `--gpu` | Listens with an NVIDIA card: answers sooner |
 | `--type` | Write to it instead of speaking |
 | `--mute`, `--microphone` | Without sound; another microphone |
+| `--studio URL` | A Studio [on another computer](../studio/README.md#on-a-server): the address that its page shows in *Phone* |
 
 ### A language model
 

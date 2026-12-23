@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE.parent / "studio"))
 
-from ebstudio.client import URL, Client, leash, say  # noqa: E402
+from ebstudio.client import URL, Client, StudioError, leash, say  # noqa: E402
 
 from .bridge import Bridge, Broker, Refused, forget, run  # noqa: E402
 
@@ -28,8 +28,9 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--topic", default="electronbot", help="what its messages begin with; another one for a second robot")
     parser.add_argument("--language", choices=("pt", "en"), default="pt", help="of the names in Home Assistant")
     parser.add_argument("--forget", action="store_true", help="take the robot out of Home Assistant, and end")
-    parser.add_argument("--studio", default=URL, metavar="URL", help=f"the Studio's address ({URL})")
-    parser.add_argument("--key", default=None, help="the Studio's key, if it is on another computer")
+    parser.add_argument("--studio", default=None, metavar="URL",
+                        help=f"the Studio's address (EBSTUDIO_URL, or else {URL}); as its page shows it, if it is on another computer")
+    parser.add_argument("--key", default=None, help="the key of a Studio on another computer, if it is not in its address")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)     # started by the Studio
     args = parser.parse_args(argv)
     if not args.topic or set(args.topic) - set("abcdefghijklmnopqrstuvwxyz0123456789_"):
@@ -62,6 +63,9 @@ def main(argv=None) -> int:
         run(Bridge(Client(args.studio, args.key), broker, args.language, say), ended)
     except KeyboardInterrupt:
         pass
+    except StudioError as e:                            # it is there, and does not let this in
+        print(f"the Studio: {e} (--key)")
+        return 2
     finally:
         broker.close()
     return 0

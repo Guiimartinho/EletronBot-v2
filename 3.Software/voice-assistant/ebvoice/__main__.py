@@ -151,8 +151,9 @@ def parse(argv=None) -> argparse.Namespace:
     parser.add_argument("--microphone", default=None, help="another sound input: its number or part of its name")
     parser.add_argument("--mute", action="store_true", help="answer without sound")
     parser.add_argument("--type", action="store_true", help="write to it in the terminal instead of speaking")
-    parser.add_argument("--studio", default=URL, metavar="URL", help=f"the Studio's address ({URL})")
-    parser.add_argument("--key", default=None, help="the Studio's key, if it is on another computer")
+    parser.add_argument("--studio", default=None, metavar="URL",
+                        help=f"the Studio's address (EBSTUDIO_URL, or else {URL}); as its page shows it, if it is on another computer")
+    parser.add_argument("--key", default=None, help="the key of a Studio on another computer, if it is not in its address")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)     # started by the Studio
     args = parser.parse_args(argv)
     args.voice = args.voice or models.VOICES[args.language][0]
@@ -166,8 +167,7 @@ def main(argv=None) -> int:
     args = parse(argv)
     ended = leash() if args.child else threading.Event()
     studio = Client(args.studio, args.key)
-    if not studio.wait(5):
-        print(f"no Studio at {args.studio}: start it first (python 3.Software/studio/studio.py)")
+    if not studio.ready():
         return 2
     try:
         brain = make(args.brain, args.language, args.url, args.model)
